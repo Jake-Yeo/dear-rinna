@@ -1,0 +1,18 @@
+Singapore Marina Bay model library
+
+Ready for Three.js
+helix-bridge/helix-bridge.glb
+helix-bridge/info.txt contains attribution, formats and the glTF Transform inspection.
+helix-bridge/preview.jpg is the Sketchfab listing image.
+helix-bridge/scene.gltf and scene.bin are the original unpacked download.
+
+Free candidate review
+marina-bay-sands/NOT-FOUND.txt
+supertree/NOT-FOUND.txt
+artscience-museum/NOT-FOUND.txt
+singapore-flyer/NOT-FOUND.txt
+merlion/NOT-FOUND.txt
+esplanade/NOT-FOUND.txt
+marina-bay-financial-centre/NOT-FOUND.txt
+
+The review files record the closest links and any geometry or download checks still pending.

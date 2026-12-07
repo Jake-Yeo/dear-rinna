@@ -1,0 +1,6 @@
+# Captions for Memory Bay (optional). One per line, in this form:
+#
+#   2005 | The year we moved            <- a title for the whole year
+#   2005/IMG_1234.jpg | First day at the new house
+#
+# Lines starting with # are ignored. Delete these examples once you add your own.

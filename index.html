@@ -2,63 +2,122 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Happy Birthday, Rinna</title>
-<script>
-  // ─────────────────────────────────────────────────────────────
-  // WHEN THE REAL SITE IS READY, you have two choices:
-  //   1. Replace this whole file with the real site, or
-  //   2. Paste the link between the quotes below. Everyone who scans
-  //      the card is sent straight there. Leave it empty to show this page.
-  const REDIRECT_TO = "";
-  // ─────────────────────────────────────────────────────────────
-  if (REDIRECT_TO) location.replace(REDIRECT_TO);
-</script>
-<style>
-  :root { color-scheme: light; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
-  body {
-    display: grid; place-items: center; padding: 24px;
-    background: radial-gradient(circle at 30% 20%, #ffe3ec 0%, #ffd0de 35%, #f7a8c0 100%);
-    font-family: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif; color: #5a1f33;
-    overflow: hidden;
-  }
-  .card { position: relative; z-index: 1; text-align: center; max-width: 420px; }
-  .cake { width: 132px; height: auto; margin-bottom: 18px; }
-  h1 { font-size: clamp(32px, 8vw, 46px); line-height: 1.05; margin: 0 0 12px; }
-  p { font-size: 18px; line-height: 1.5; margin: 0; opacity: .85; }
-  .flame { transform-origin: 50% 100%; animation: flicker 1.4s ease-in-out infinite alternate; }
-  @keyframes flicker { from { transform: scale(1, 1) rotate(-3deg); } to { transform: scale(.88, 1.1) rotate(3deg); } }
-  .confetti { position: fixed; top: -12px; width: 9px; height: 14px; border-radius: 2px; opacity: .85; animation: fall linear infinite; }
-  @keyframes fall { to { transform: translateY(110vh) rotate(540deg); } }
-  @media (prefers-reduced-motion: reduce) { .flame, .confetti { animation: none; } .confetti { display: none; } }
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070a1f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="robots" content="noindex">
+<title>Dear Rinna</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%23070a1f%22/%3E%3Cpath d=%22M16 5l2.6 7.4L26 15l-7.4 2.6L16 25l-2.6-7.4L6 15l7.4-2.6z%22 fill=%22%23ffcf7a%22/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/cormorant-garamond-latin-600-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="card">
-    <svg class="cake" viewBox="0 0 120 120" aria-hidden="true">
-      <ellipse cx="60" cy="108" rx="48" ry="7" fill="#e9839f" opacity=".45"/>
-      <rect x="18" y="62" width="84" height="42" rx="10" fill="#fff6f0"/>
-      <path d="M18 74c8 8 14 8 21 0s14-8 21 0 14 8 21 0 14-8 21 0V70a10 10 0 0 0-10-8H28a10 10 0 0 0-10 8z" fill="#ff7aa2"/>
-      <rect x="18" y="88" width="84" height="5" fill="#ffd36e"/>
-      <rect x="56" y="38" width="8" height="24" rx="3" fill="#7cc6ff"/>
-      <path class="flame" d="M60 20c6 7 7 12 0 18-7-6-6-11 0-18z" fill="#ffb02e"/>
-    </svg>
-    <h1>Happy Birthday, Rinna!</h1>
-    <p>Something special is on its way. Check back soon.</p>
-  </main>
-  <script>
-    const colors = ['#ff7aa2', '#ffd36e', '#7cc6ff', '#b28dff', '#ffffff'];
-    for (let i = 0; i < 28; i++) {
-      const c = document.createElement('i');
-      c.className = 'confetti';
-      c.style.left = Math.random() * 100 + 'vw';
-      c.style.background = colors[i % colors.length];
-      c.style.animationDuration = 5 + Math.random() * 6 + 's';
-      c.style.animationDelay = -Math.random() * 10 + 's';
-      document.body.append(c);
-    }
-  </script>
+<canvas id="bay" aria-label="Marina Bay at night"></canvas>
+
+<!-- opening screen -->
+<section id="gate" class="screen show">
+    <h1 class="gate-title">Dear <span data-c="name">Rinna</span>,</h1>
+  <p class="gate-sub">Something made with love, from Singapore to wherever you are tonight.</p>
+  <button id="openBtn" class="btn-primary" disabled>Loading…</button>
+  <p class="gate-hint">Hold your phone upright</p>
+</section>
+
+<button id="skipBtn" class="chip skip" hidden>Skip</button>
+
+<header id="title" class="title" aria-live="polite">
+  <p class="title-zh" data-c="skyLine2">生日快乐 妈妈</p>
+  <h1 class="title-en"><span data-c="skyLine1">Happy Birthday</span>, <span data-c="callHer">Mom</span></h1>
+  <p class="title-from" data-c="fromLine"></p>
+</header>
+
+<!-- hub -->
+<nav id="hub" class="menu" aria-label="Explore" hidden>
+  <button class="item" data-room="memories"><span class="item-name">Memory Bay</span><span class="item-sub">Every year since 2002</span><span class="item-go" aria-hidden="true">→</span></button>
+  <button class="item" data-room="layers"><span class="item-name">Layers of Love</span><span class="item-sub">A kueh lapis of messages</span><span class="item-go" aria-hidden="true">→</span></button>
+  <button class="item" data-room="letter"><span class="item-name">Your Ang Bao</span><span class="item-sub">A letter inside</span><span class="item-go" aria-hidden="true">→</span></button>
+  <button class="item" data-room="fireworks"><span class="item-name">Light the Sky</span><span class="item-sub">Fireworks over the bay</span><span class="item-go" aria-hidden="true">→</span></button>
+  <button id="replayBtn" class="link">Watch the opening again</button>
+  <button id="styleBtn" class="link">Switch to pixel art</button>
+  <p class="credits">3D models: Helix Bridge by <a href="https://sketchfab.com/Sengchor" target="_blank" rel="noopener">Sengchor</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>); Marina Bay Sands by Hafidh I.; Supertrees and ArtScience Museum by wilbert J. (3D Warehouse)</p>
+</nav>
+
+<!-- Memory Bay controls -->
+<section id="memUI" class="room-ui" hidden>
+  <header class="room-top">
+    <button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="mem-year"><span id="memYear">2002</span><small id="memTitle"></small></div>
+  </header>
+  <p id="memSample" class="sample-note" hidden>Sample frames. Add photos to the <b>photos/</b> folder and they replace these.</p>
+  <div class="mem-bottom">
+    <p class="hint">Swipe to drift through the years · tap a photo</p>
+    <div class="scrub">
+      <span id="scrubFirst">2002</span>
+      <input type="range" id="scrub" min="0" max="20" step="1" value="0" aria-label="Year">
+      <span id="scrubLast">2026</span>
+    </div>
+  </div>
+</section>
+
+<!-- photo viewer -->
+<section id="lightbox" class="lightbox" hidden aria-label="Photo viewer">
+  <header class="lb-top">
+    <span id="lbCount"></span>
+    <button class="back round" id="lbClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+  </header>
+  <div id="lbTrack" class="lb-track"></div>
+</section>
+
+<!-- Layers of Love -->
+<section id="layersRoom" class="room" hidden>
+  <header class="room-top">
+    <button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div><h2>Layers of Love</h2><p class="room-sub">One layer for each of us. Tap to peel.</p></div>
+  </header>
+  <div class="cake-stage">
+    <div id="cake" class="cake"></div>
+    <div class="plate"></div>
+  </div>
+  <p id="peelCount" class="peel-count"></p>
+  <div id="msgCard" class="msg-card" hidden>
+    <span class="msg-swatch"></span>
+    <p class="msg-from"></p>
+    <p class="msg-text"></p>
+    <button class="btn-primary small" id="msgClose">Next layer</button>
+  </div>
+</section>
+
+<!-- Ang bao letter -->
+<section id="letterRoom" class="room" hidden>
+  <header class="room-top">
+    <button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div><h2>Your Ang Bao</h2><p class="room-sub" id="angHint">Tap to open</p></div>
+  </header>
+  <div class="angbao-stage">
+    <button id="angbao" class="angbao" aria-label="Open the ang bao">
+      <div class="letter" id="letter">
+        <p class="letter-greet" data-c="letter.greeting"></p>
+        <div id="letterBody"></div>
+        <p class="letter-sign"><span data-c="letter.signoff"></span><br><span class="sig" data-c="letter.signature"></span></p>
+      </div>
+      <div class="ab-back"></div>
+      <div class="ab-front"><span class="seal">寿</span><span class="ab-line"></span></div>
+      <div class="ab-flap"></div>
+    </button>
+  </div>
+</section>
+
+<!-- Fireworks controls -->
+<section id="fwUI" class="room-ui" hidden>
+  <header class="room-top">
+    <button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div><h2>Light the Sky</h2><p class="room-sub">Tap anywhere above the bay</p></div>
+  </header>
+  <div class="fw-bottom"><button id="finaleBtn" class="btn-primary">Grand finale</button></div>
+</section>
+
+<p id="noGL" class="nogl" hidden>This surprise needs a newer browser. Try opening the link in Safari or Chrome.</p>
+
+<script type="module" src="app.js"></script>
 </body>
 </html>

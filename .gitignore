@@ -1,0 +1,4 @@
+node_modules/
+dist/
+.photo-cache/
+.DS_Store

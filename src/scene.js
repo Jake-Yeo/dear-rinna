@@ -1,0 +1,503 @@
+// Marina Bay at night, seen from the Esplanade side of the bay.
+// Scale: 1 unit = 5 metres. The camera looks south-east across the water at Marina Bay Sands.
+import * as THREE from 'three';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createShore, createForeground } from './shore.js';
+import { loadModels } from './models.js';
+
+// deterministic randomness, so the skyline is the same on every visit
+let S = 20261207;
+const rnd = () => ((S = (S * 16807) % 2147483647) / 2147483647);
+const R = (a, b) => a + rnd() * (b - a);
+
+// ─────────────────────────────── textures ───────────────────────────────
+// Window lights for an emissive map: black = dark glass, colour = lit room.
+function facade({ cols = 24, rows = 64, lit = 0.45, warm = 0.6, full = 0.12, dark = 0.12, fx = 0.86, fy = 0.58, w = 512, h = 1024, ambient = 0.035, bands = 0 }) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  g.fillStyle = `rgba(255,190,140,${ambient})`; g.fillRect(4, 4, w - 4, h - 4);   // faint interior glow everywhere
+  const cw = w / cols, ch = h / rows;
+  for (let y = 0; y < rows; y++) {
+    const r = rnd();
+    const p = r < full ? 0.93 : r < full + dark ? 0.04 : lit * R(0.55, 1.3);
+    const rowWarm = rnd() < warm;
+    for (let x = 0; x < cols; x++) {
+      if (rnd() > p) continue;
+      const b = R(0.45, 1);
+      const isWarm = rnd() < (rowWarm ? 0.85 : 0.2);
+      const tv = rnd() < 0.015;
+      g.fillStyle = tv ? `hsla(205,70%,70%,${b})` : isWarm ? `hsla(${R(30, 42)},${R(75, 95)}%,${R(66, 80)}%,${b})` : `hsla(${R(205, 220)},${R(25, 45)}%,${R(84, 94)}%,${b})`;
+      g.fillRect(x * cw + cw * (1 - fx) / 2, y * ch + ch * (1 - fy) / 2, cw * fx, ch * fy);
+    }
+    if (bands && y % bands === 0) { g.fillStyle = 'rgba(255,240,220,.35)'; g.fillRect(0, y * ch, w, 1.5); }
+  }
+  g.fillStyle = '#000'; g.fillRect(0, 0, 4, 4);   // reserved dark texel for roofs
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+function radialTexture(stops) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  stops.forEach(([o, col]) => grd.addColorStop(o, col));
+  g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const GLOW = () => radialTexture([[0, 'rgba(255,255,255,1)'], [0.2, 'rgba(255,255,255,.5)'], [1, 'rgba(255,255,255,0)']]);
+
+// ─────────────────────────────── sky ───────────────────────────────
+// Humid tropical night: low clouds lit orange-grey from below by the city, a hazy moon.
+const MOON_DIR = new THREE.Vector3(-0.45, 0.42, -0.79).normalize();
+function makeSky() {
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { time: { value: 0 }, moonDir: { value: MOON_DIR } },
+    vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix*modelViewMatrix*vec4(position,1.); gl_Position = p.xyww; }`,
+    fragmentShader: `
+      varying vec3 vDir; uniform float time; uniform vec3 moonDir;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+      float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+        return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+      float fbm(vec2 p){ float a=0.5, s=0.; for(int i=0;i<5;i++){ s+=a*n(p); p=p*2.03+vec2(1.7,9.2); a*=0.5; } return s; }
+      void main(){
+        vec3 d = normalize(vDir);
+        float y = d.y;
+        // base sky: deep slate overhead, warm sodium haze near the horizon
+        vec3 zen = vec3(0.010,0.013,0.026), mid = vec3(0.030,0.034,0.058), low = vec3(0.105,0.085,0.090), hor = vec3(0.30,0.19,0.13);
+        vec3 c = mix(hor, low, smoothstep(-0.01, 0.05, y));
+        c = mix(c, mid, smoothstep(0.04, 0.22, y));
+        c = mix(c, zen, smoothstep(0.2, 0.75, y));
+        // clouds on a plane above the city
+        float yy = max(y, 0.02);
+        vec2 uv = d.xz / (yy + 0.08) * 0.9;
+        float cl = fbm(uv * 0.9 + vec2(time*0.006, time*0.0035));
+        float cov = smoothstep(0.42, 0.78, cl) * smoothstep(0.0, 0.09, y);
+        float under = smoothstep(0.55, 0.3, y);                       // lower clouds catch more city light
+        vec3 cloud = mix(vec3(0.045,0.045,0.06), vec3(0.24,0.16,0.13), under * 0.9);
+        cloud *= 0.75 + 0.5*fbm(uv*2.3 - time*0.01);
+        c = mix(c, cloud, cov * 0.92);
+        // moon behind thin cloud: soft halo, disc dimmed by cover
+        float m = max(dot(d, moonDir), 0.);
+        float disc = smoothstep(0.99972, 0.99985, m);
+        c += vec3(0.62,0.6,0.55) * disc * (1. - cov*0.75);
+        c += vec3(0.10,0.095,0.085) * pow(m, 400.) * (1. - cov*0.4) + vec3(0.035,0.033,0.03) * pow(m, 30.) * (0.5 + cov);
+        // a few stars in the clear patches high up
+        vec2 sp = floor(d.xz / (y + 0.2) * 260.);
+        float st = step(0.9985, h(sp)) * smoothstep(0.35, 0.8, y) * (1. - cov);
+        c += vec3(st) * 0.6 * (0.6 + 0.4*sin(time*2. + h(sp+3.)*40.));
+        gl_FragColor = vec4(c, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 24), mat);
+  m.frustumCulled = false;
+  m.renderOrder = -10;
+  return m;
+}
+
+// ─────────────────────────────── water ───────────────────────────────
+function makeWater(renderer) {
+  const size = new THREE.Vector2(); renderer.getDrawingBufferSize(size);
+  const shader = {
+    name: 'MarinaBayWater',
+    uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, time: { value: 0 } },
+    vertexShader: `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vWorld;
+      void main(){ vUv = textureMatrix*vec4(position,1.); vWorld = (modelMatrix*vec4(position,1.)).xyz; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float time; varying vec4 vUv; varying vec3 vWorld;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+      float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+        return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+      float wave(vec2 p){ return n(p*vec2(0.5,1.6) + vec2(time*0.10, time*0.55)) + 0.5*n(p*vec2(1.3,3.8) - vec2(time*0.16, time*0.8)) + 0.25*n(p*vec2(3.1,7.) + time*0.9); }
+      void main(){
+        vec2 p = vWorld.xz;
+        float e = 0.12;
+        vec2 grad = vec2(wave(p+vec2(e,0.)) - wave(p-vec2(e,0.)), wave(p+vec2(0.,e)) - wave(p-vec2(0.,e)));
+        float dist = length(vWorld.xz - cameraPosition.xz);
+        vec3 V = normalize(cameraPosition - vWorld);
+        // ripples push the reflection sideways a little and stretch it a lot vertically
+        vec4 uv = vUv; uv.x += grad.x * 0.022 * uv.w; uv.y += grad.y * 0.012 * uv.w;
+        vec3 refl = vec3(0.); float wsum = 0.;
+        for (int i=0;i<9;i++){ float o = float(i-4); float w = exp(-o*o/9.); vec4 u = uv; u.y += o*0.0065*uv.w; refl += texture2DProj(tDiffuse, u).rgb * w; wsum += w; }
+        refl /= wsum;
+        float fres = 0.03 + 0.97*pow(1. - clamp(V.y, 0., 1.), 5.);
+        vec3 deep = vec3(0.004,0.010,0.016);
+        vec3 c = deep + refl * (0.18 + 0.82*fres);
+        c = mix(c, vec3(0.05,0.045,0.05), smoothstep(250., 700., dist));
+        gl_FragColor = vec4(c,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  };
+  const water = new Reflector(new THREE.PlaneGeometry(2400, 2400), {
+    textureWidth: Math.max(512, size.x * 0.6), textureHeight: Math.max(512, size.y * 0.6),
+    clipBias: 0.002, shader, multisample: 4,
+  });
+  water.rotation.x = -Math.PI / 2;
+  return water;
+}
+
+// ─────────────────────────────── buildings ───────────────────────────────
+// A box whose window texture keeps the same scale on every face (texW × texH world units per tile).
+function boxGeo(x, z, w, d, h, texW, texH, y0 = 0) {
+  const b = new THREE.BoxGeometry(w, h, d);
+  const uv = b.attributes.uv, nrm = b.attributes.normal;
+  const uo = R(0, 1), vo = R(0, 1);
+  for (let i = 0; i < uv.count; i++) {
+    if (Math.abs(nrm.getY(i)) > 0.5) { uv.setXY(i, 0.002, 0.998); continue; }
+    const side = Math.abs(nrm.getX(i)) > 0.5 ? d : w;
+    uv.setXY(i, uv.getX(i) * side / texW + uo, uv.getY(i) * h / texH + vo);
+  }
+  b.translate(x, y0 + h / 2, z);
+  return b;
+}
+
+function glassMat(map, { color = '#0d1320', intensity = 0.9, rough = 0.18, metal = 0.85 } = {}) {
+  return new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: intensity, envMapIntensity: 1.1 });
+}
+
+function makeDistrict(list, mat, texW, texH) {
+  const geos = [], tops = [], crowns = [];
+  for (const t of list) {
+    let y = 0;
+    t.tiers.forEach(([w, d, h], i) => {
+      geos.push(boxGeo(t.x, t.z, w, d, h, texW, texH, y));
+      y += h;
+      if (i === t.tiers.length - 1) {
+        if (t.crown) crowns.push({ x: t.x, z: t.z, w, d, y });
+        if (y > 28) tops.push(t.x - w / 2 + 0.3, y + 0.3, t.z + d / 2, t.x + w / 2 - 0.3, y + 0.3, t.z + d / 2);
+      }
+    });
+  }
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(mergeGeometries(geos), mat));
+  // lit crowns: thin bright frames on the tops of signature towers
+  if (crowns.length) {
+    const pts = [];
+    for (const c of crowns) {
+      const hw = c.w / 2, hd = c.d / 2, y = c.y - 0.15;
+      const corners = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
+      for (let i = 0; i < 4; i++) {
+        const a = corners[i], b = corners[(i + 1) % 4];
+        pts.push(new THREE.Vector3(c.x + a[0], y, c.z + a[1]), new THREE.Vector3(c.x + b[0], y, c.z + b[1]));
+        pts.push(new THREE.Vector3(c.x + a[0], y - 1.2, c.z + a[1]), new THREE.Vector3(c.x + b[0], y - 1.2, c.z + b[1]));
+      }
+    }
+    g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#e8eef8' })));
+  }
+  const red = new THREE.BufferGeometry(); red.setAttribute('position', new THREE.Float32BufferAttribute(tops, 3));
+  const redPts = new THREE.Points(red, new THREE.PointsMaterial({ color: '#ff2a2a', size: 0.5, transparent: true }));
+  g.add(redPts);
+  g.userData.red = redPts;
+  return g;
+}
+
+// ── Marina Bay Sands: three towers, two legs each, and the SkyPark across the top
+function makeMBS() {
+  const g = new THREE.Group();
+  const H = 39;
+  const tex = facade({ cols: 30, rows: 110, lit: 0.62, warm: 0.97, full: 0.08, dark: 0.06, fx: 0.94, fy: 0.42, ambient: 0.05 });
+  const texW = 30 * 0.34, texH = 110 * 0.64;   // ~1.7 m rooms, ~3.2 m floors
+  const towers = new THREE.Group(); g.add(towers);
+  [-22, 0, 22].forEach((x, i) => {
+    // front profile: straight east leg, curving west leg, inverted-V gap at the base
+    const s = new THREE.Shape();
+    s.moveTo(-3.7, 0); s.lineTo(-0.5, 0); s.lineTo(0.55, 15.5); s.lineTo(1.9, 0); s.lineTo(6.2, 0);
+    s.bezierCurveTo(5.0, 10, 4.0, 24, 3.7, H); s.lineTo(-3.7, H); s.lineTo(-3.7, 0);
+    const geo = new THREE.ExtrudeGeometry(s, { depth: 4.6, bevelEnabled: false, curveSegments: 16 });
+    geo.translate(-1.2, 0, -2.3);
+    const t = tex.clone(); t.needsUpdate = true;
+    t.repeat.set(1 / texW, 1 / texH); t.offset.set(i * 0.31, i * 0.17);
+    const mat = new THREE.MeshStandardMaterial({ color: '#141a26', metalness: 0.7, roughness: 0.28, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 1.15, envMapIntensity: 1 });
+    const m = new THREE.Mesh(geo, mat); m.position.x = x;
+    towers.add(m);
+    // lit vertical edges of each tower
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(0.12, H - 1, 0.12), new THREE.MeshBasicMaterial({ color: '#f3e2c0' }));
+    edge.position.set(x - 4.9, H / 2, 2.35); towers.add(edge);
+  });
+
+  // SkyPark: long ship-shaped deck with a cantilever past the north tower
+  const b = new THREE.Shape();
+  b.moveTo(-29, 41.7); b.lineTo(41, 41.7); b.lineTo(41, 41.25);
+  b.bezierCurveTo(30, 40.5, 14, 39.7, 0, 39.65); b.bezierCurveTo(-14, 39.7, -24, 40.2, -29, 40.9); b.lineTo(-29, 41.7);
+  const deckGeo = new THREE.ExtrudeGeometry(b, { depth: 7.4, bevelEnabled: false, curveSegments: 40 });
+  deckGeo.translate(0, 0, -3.7);
+  g.add(new THREE.Mesh(deckGeo, new THREE.MeshStandardMaterial({ color: '#1f2633', metalness: 0.5, roughness: 0.45, emissive: '#1c2232', envMapIntensity: 0.8 })));
+  // underside LED line and a soft wash of light beneath the hull
+  const hull = new THREE.Path();
+  hull.moveTo(41, 41.25); hull.bezierCurveTo(30, 40.5, 14, 39.7, 0, 39.65); hull.bezierCurveTo(-14, 39.7, -24, 40.2, -29, 40.9);
+  const hp = hull.getPoints(120);
+  const hullLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(hp.map(p => new THREE.Vector3(p.x, p.y - 0.05, 3.72))), new THREE.LineBasicMaterial({ color: '#dfeaff' }));
+  g.add(hullLine);
+  const topLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-29, 41.72, 3.72), new THREE.Vector3(41, 41.72, 3.72)]), new THREE.LineBasicMaterial({ color: '#7f8aa0' }));
+  g.add(topLine);
+  // rooftop: palm silhouettes, pool glow, observation deck lights
+  const palms = [];
+  for (let x = -27; x < 39; x += R(1.6, 2.6)) { const c = new THREE.ConeGeometry(R(0.35, 0.6), R(0.9, 1.5), 5); c.translate(x, 41.7 + 0.6, R(-2.8, 2.8)); palms.push(c); }
+  g.add(new THREE.Mesh(mergeGeometries(palms), new THREE.MeshBasicMaterial({ color: '#0b0f14' })));
+  const pool = new THREE.Mesh(new THREE.BoxGeometry(30, 0.12, 0.35), new THREE.MeshBasicMaterial({ color: '#2d6c7c' }));
+  pool.position.set(-8, 41.78, 3.4); g.add(pool);
+  const deckPts = [];
+  for (let x = -28.5; x <= 40.5; x += 0.75) deckPts.push(x, 41.85, 3.6);
+  const dp = new THREE.BufferGeometry(); dp.setAttribute('position', new THREE.Float32BufferAttribute(deckPts, 3));
+  g.add(new THREE.Points(dp, new THREE.PointsMaterial({ color: '#ffd9a3', size: 0.22 })));
+  // aviation lights on the deck corners
+  const av = new THREE.BufferGeometry(); av.setAttribute('position', new THREE.Float32BufferAttribute([-28.8, 42.1, 3.5, 40.8, 42.1, 3.5, 6, 42.1, 3.5], 3));
+  const avPts = new THREE.Points(av, new THREE.PointsMaterial({ color: '#ff2a2a', size: 0.55, transparent: true }));
+  g.add(avPts);
+
+  // The Shoppes podium along the water: low, wide, warmly lit
+  const podTex = facade({ cols: 64, rows: 6, lit: 0.85, warm: 1, full: 0.4, dark: 0, fx: 0.96, fy: 0.75, w: 1024, h: 128, ambient: 0.12 });
+  
+  const pod = new THREE.Mesh(new THREE.BoxGeometry(70, 2.6, 12), new THREE.MeshStandardMaterial({ color: '#1a1d24', roughness: 0.4, metalness: 0.5, emissive: '#ffffff', emissiveMap: podTex, emissiveIntensity: 0.55 }));
+  const pu = pod.geometry.attributes.uv, pn = pod.geometry.attributes.normal;
+  for (let i = 0; i < pu.count; i++) if (Math.abs(pn.getY(i)) > 0.5) pu.setXY(i, 0.002, 0.998);
+  pod.position.set(6, 1.3 + 0.75, 10); g.add(pod);
+  // waterfront promenade lamps in front of the podium
+
+  g.position.set(0, 0, -12);
+  g.userData.av = avPts;
+  g.userData.towers = towers;
+  g.userData.facade = tex;
+  return g;
+}
+
+// ── ArtScience Museum: the white lotus, ten fingers of different heights
+function makeLotus() {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: '#d9d6d0', roughness: 0.55, metalness: 0.15, emissive: '#3a332b', emissiveIntensity: 0.55, envMapIntensity: 0.7 });
+  const N = 10;
+  for (let i = 0; i < N; i++) {
+    const t = i / (N - 1), a = -1.15 + t * 2.3;
+    const L = 6.5 + 4.2 * Math.cos(a * 1.1);
+    const prof = [];
+    for (let k = 0; k <= 14; k++) { const s = k / 14; prof.push(new THREE.Vector2(1.35 * Math.pow(Math.sin(Math.PI * Math.min(1, s * 0.92 + 0.08)), 0.75) * (1 - s * 0.45), s * L)); }
+    prof.push(new THREE.Vector2(0, L));
+    const geo = new THREE.LatheGeometry(prof, 14);
+    geo.scale(1, 1, 0.42);
+    const p = new THREE.Mesh(geo, mat);
+    p.position.set(Math.sin(a) * 2.2, 2.4, Math.cos(a) * -0.6);
+    p.rotation.set(-0.32, 0, -a * 0.85);
+    g.add(p);
+  }
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.8, 2.4, 32), new THREE.MeshStandardMaterial({ color: '#23252c', roughness: 0.6, emissive: '#ffcf96', emissiveIntensity: 0.12 }));
+  base.position.y = 1.2; g.add(base);
+  const up = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW(), color: '#ffd6a0', transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false }));
+  up.scale.set(16, 10, 1); up.position.y = 4; g.add(up);
+  return g;
+}
+
+// ── Supertree: funnel canopy of steel lattice
+function makeSupertree(h, hue) {
+  const g = new THREE.Group();
+  const prof = [[0.55, 0], [0.42, 1.5], [0.34, h * 0.5], [0.5, h * 0.8], [1.1, h * 0.93], [1.5, h * 0.97]].map(([r, y]) => new THREE.Vector2(r, y));
+  g.add(new THREE.Mesh(new THREE.LatheGeometry(prof, 12), new THREE.MeshStandardMaterial({ color: '#202a26', roughness: 0.8, emissive: '#0a0e0c' })));
+  const R0 = h * 0.3, pts = [];
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * Math.PI * 2;
+    pts.push(new THREE.Vector3(Math.cos(a) * 1.1, h * 0.92, Math.sin(a) * 1.1), new THREE.Vector3(Math.cos(a) * R0, h * 1.03, Math.sin(a) * R0));
+  }
+  for (const [rr, yy] of [[R0, h * 1.03], [R0 * 0.68, h * 0.99]]) {
+    for (let i = 0; i < 40; i++) {
+      const a = (i / 40) * Math.PI * 2, b2 = ((i + 1) / 40) * Math.PI * 2;
+      pts.push(new THREE.Vector3(Math.cos(a) * rr, yy, Math.sin(a) * rr), new THREE.Vector3(Math.cos(b2) * rr, yy, Math.sin(b2) * rr));
+    }
+  }
+  for (let i = 0; i < 8; i++) for (let k = 0; k < 8; k++) {
+    const a = (i / 8) * Math.PI * 2 + k * 0.25, y1 = (k / 8) * h * 0.9, y2 = ((k + 1) / 8) * h * 0.9;
+    const r1 = 0.6 + (y1 > h * 0.75 ? (y1 - h * 0.75) * 0.25 : 0), r2 = 0.6 + (y2 > h * 0.75 ? (y2 - h * 0.75) * 0.25 : 0);
+    pts.push(new THREE.Vector3(Math.cos(a) * r1, y1, Math.sin(a) * r1), new THREE.Vector3(Math.cos(a + 0.25) * r2, y2, Math.sin(a + 0.25) * r2));
+  }
+  const mat = new THREE.LineBasicMaterial({ color: new THREE.Color().setHSL(hue, 0.55, 0.55) });
+  g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), mat));
+  g.userData = { mat, hue };
+  return g;
+}
+
+// ── Gardens by the Bay conservatories: two low glass shells
+function makeDome(rx, ry, rz) {
+  const geo = new THREE.SphereGeometry(1, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2);
+  geo.scale(rx, ry, rz);
+  return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#1a2a2e', metalness: 0.6, roughness: 0.25, emissive: '#3c6a62', emissiveIntensity: 0.35, transparent: true, opacity: 0.85, envMapIntensity: 1.2 }));
+}
+
+// ── Singapore Flyer
+function makeFlyer() {
+  const g = new THREE.Group(), wheel = new THREE.Group();
+  const Rw = 16.5;
+  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(Rw, 0.16, 6, 160), new THREE.MeshBasicMaterial({ color: '#c9d4e6' })));
+  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(Rw - 1.0, 0.08, 6, 160), new THREE.MeshBasicMaterial({ color: '#7d8bb0' })));
+  const sp = [];
+  for (let i = 0; i < 56; i++) { const a = (i / 56) * Math.PI * 2; sp.push(new THREE.Vector3(Math.cos(a) * 0.6, Math.sin(a) * 0.6, i % 2 ? 0.5 : -0.5), new THREE.Vector3(Math.cos(a) * (Rw - 1), Math.sin(a) * (Rw - 1), 0)); }
+  wheel.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(sp), new THREE.LineBasicMaterial({ color: '#56648a', transparent: true, opacity: 0.55 })));
+  const cap = new THREE.CapsuleGeometry(0.55, 1.2, 3, 8); cap.rotateZ(Math.PI / 2);
+  const caps = [];
+  for (let i = 0; i < 28; i++) { const a = (i / 28) * Math.PI * 2; const c = cap.clone(); c.translate(Math.cos(a) * (Rw + 0.7), Math.sin(a) * (Rw + 0.7), 0); caps.push(c); }
+  wheel.add(new THREE.Mesh(mergeGeometries(caps), new THREE.MeshBasicMaterial({ color: '#e6dcc6' })));
+  wheel.position.y = Rw + 6;
+  g.add(wheel);
+  g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(-7, 4, 3), new THREE.Vector3(0, Rw + 6, 0), new THREE.Vector3(7, 4, -3), new THREE.Vector3(0, Rw + 6, 0),
+    new THREE.Vector3(-7, 4, -3), new THREE.Vector3(0, Rw + 6, 0), new THREE.Vector3(7, 4, 3), new THREE.Vector3(0, Rw + 6, 0)]), new THREE.LineBasicMaterial({ color: '#4a5676' })));
+  const tt = facade({ cols: 40, rows: 4, lit: 0.8, warm: 0.9, full: 0.3, w: 512, h: 64, fx: 0.95, fy: 0.7 });
+  tt.repeat.set(1 / 24, 1 / 4);
+  const base = new THREE.Mesh(boxGeo(0, 0, 24, 9, 4, 24, 4), new THREE.MeshStandardMaterial({ color: '#191d26', emissive: '#ffffff', emissiveMap: tt, emissiveIntensity: 0.7 }));
+  g.add(base);
+  g.userData.wheel = wheel;
+  return g;
+}
+
+// ── Esplanade: the two "durian" domes
+function makeDurians() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const x = c.getContext('2d');
+  x.fillStyle = '#5b5a58'; x.fillRect(0, 0, 512, 256);
+  for (let j = 0; j < 16; j++) for (let i = 0; i < 48; i++) {
+    const px = i * 10.67 + (j % 2) * 5.3, py = j * 16;
+    x.fillStyle = `rgb(${120 + rnd() * 40 | 0},${118 + rnd() * 40 | 0},${112 + rnd() * 30 | 0})`;
+    x.beginPath(); x.moveTo(px, py + 15); x.lineTo(px + 5.3, py + 1); x.lineTo(px + 10.6, py + 15); x.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping;
+  const mat = new THREE.MeshStandardMaterial({ map: t, color: '#8c8780', roughness: 0.55, metalness: 0.5, emissive: '#ffd2a0', emissiveMap: t, emissiveIntensity: 0.12, envMapIntensity: 0.9 });
+  const g = new THREE.Group();
+  [[0, 0, 12, 7.5, 9], [21, -6, 10, 6.5, 8]].forEach(([dx, dz, rx, ry, rz]) => {
+    const geo = new THREE.SphereGeometry(1, 48, 18, 0, Math.PI * 2, 0, Math.PI / 2); geo.scale(rx, ry, rz);
+    const m = new THREE.Mesh(geo, mat); m.position.set(dx, 0.5, dz); g.add(m);
+  });
+  return g;
+}
+
+// ── bumboats crossing the bay
+function makeBoat() {
+  const g = new THREE.Group();
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.5, 1.1), new THREE.MeshStandardMaterial({ color: '#2a1c14', roughness: 0.7 }));
+  hull.position.y = 0.25; g.add(hull);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.6, 0.95), new THREE.MeshStandardMaterial({ color: '#2a2018', emissive: '#ffb060', emissiveIntensity: 0.55 }));
+  cab.position.set(-0.2, 0.8, 0); g.add(cab);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 1.15), new THREE.MeshStandardMaterial({ color: '#7a1f1f' }));
+  roof.position.set(-0.2, 1.14, 0); g.add(roof);
+  const nav = new THREE.BufferGeometry();
+  nav.setAttribute('position', new THREE.Float32BufferAttribute([1.4, 0.7, 0.55, 1.4, 0.7, -0.55, -1.5, 1.3, 0], 3));
+  nav.setAttribute('color', new THREE.Float32BufferAttribute([0.2, 1, 0.4, 1, 0.15, 0.15, 1, 1, 1], 3));
+  g.add(new THREE.Points(nav, new THREE.PointsMaterial({ size: 0.35, vertexColors: true })));
+  const wake = new THREE.Mesh(new THREE.PlaneGeometry(9, 0.9), new THREE.MeshBasicMaterial({ map: radialTexture([[0, 'rgba(255,255,255,.5)'], [1, 'rgba(255,255,255,0)']]), transparent: true, opacity: 0.18, depthWrite: false }));
+  wake.rotation.x = -Math.PI / 2; wake.position.set(-5.5, 0.05, 0); g.add(wake);
+  return g;
+}
+
+// ─────────────────────────────── assemble ───────────────────────────────
+export function createBay(renderer, { pixel = false } = {}) {
+  // pixel art: windows ~2.6x bigger so each room lands on a whole art pixel
+  const WS = pixel ? 2.6 : 1;
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2('#16141a', 0.0021);
+  scene.add(new THREE.HemisphereLight('#3d4766', '#2b2018', 0.55));
+  const moon = new THREE.DirectionalLight('#a7b5d6', 0.25); moon.position.copy(MOON_DIR).multiplyScalar(100); scene.add(moon);
+  const cityFill = new THREE.DirectionalLight('#ffb37a', 0.22); cityFill.position.set(0.2, 0.35, 1); scene.add(cityFill);
+
+  const sky = makeSky(); scene.add(sky);
+  // environment map from the sky, so glass and steel reflect the clouds and city glow
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene(); envScene.add(makeSky());
+  scene.environment = pmrem.fromScene(envScene, 0.03).texture;
+  pmrem.dispose();
+
+  const water = makeWater(renderer); scene.add(water);
+  const mbs = makeMBS(); scene.add(mbs);
+  const lotus = makeLotus(); lotus.position.set(-44, 0, 3); lotus.rotation.y = 0.35; scene.add(lotus);
+  const flyer = makeFlyer(); flyer.position.set(-112, 0, -30); flyer.rotation.y = 0.7; scene.add(flyer);
+  const durians = makeDurians(); durians.position.set(-150, 0, 60); durians.rotation.y = 0.4; scene.add(durians);
+
+  // Gardens by the Bay, behind MBS
+  const trees = [];
+  [[-10, -78, 9], [-4, -86, 10.5], [3, -74, 8], [9, -90, 7], [15, -80, 10], [21, -92, 8.5], [27, -76, 6.5], [33, -88, 9.5], [-16, -92, 7.5], [38, -96, 7]].forEach(([x, z, h], i) => {
+    const t = makeSupertree(h, 0.79 + (i % 3) * 0.04); t.position.set(x, 0, z); scene.add(t); trees.push(t);
+  });
+  const d1 = makeDome(11, 5, 7); d1.position.set(46, 0, -82); scene.add(d1);
+  const d2 = makeDome(9, 5.5, 6); d2.position.set(62, 0, -92); scene.add(d2);
+
+  // skylines
+  const office = facade({ cols: 28, rows: 80, lit: 0.42, warm: 0.2, full: 0.22, dark: 0.2, fx: 0.9, fy: 0.55 });
+  const offTW = 28 * 0.62 * WS, offTH = 80 * 0.8 * WS;   // ~3 m bays, 4 m floors
+  office.repeat.set(1, 1);
+  const right = [];
+  // Marina Bay Financial Centre and The Sail, just right of MBS
+  right.push({ x: 56, z: -30, tiers: [[9, 9, 38], [7, 7, 9]], crown: true });
+  right.push({ x: 67, z: -40, tiers: [[10, 9, 41], [7.5, 7, 8]], crown: true });
+  right.push({ x: 78, z: -34, tiers: [[9, 8, 33], [6.5, 6, 7]], crown: true });
+  right.push({ x: 50, z: -50, tiers: [[6, 6, 48]], crown: true });
+  right.push({ x: 59, z: -58, tiers: [[6.5, 6.5, 50]], crown: true });
+  // Marina One, lower and wider
+  for (let i = 0; i < 4; i++) right.push({ x: 92 + i * 7, z: -18 - (i % 2) * 8, tiers: [[6, 8, 27 + (i % 2) * 3]] });
+  // the CBD behind
+  for (let i = 0; i < 30; i++) {
+    const h = R(18, 58) * (rnd() < 0.3 ? 1.1 : 1);
+    right.push({ x: R(70, 190), z: R(-75, -160), tiers: rnd() < 0.4 ? [[R(6, 10), R(6, 10), h * 0.75], [R(4, 7), R(4, 7), h * 0.25]] : [[R(5, 10), R(5, 10), h]], crown: rnd() < 0.3 });
+  }
+  const office2 = facade({ cols: 28, rows: 80, lit: 0.18, warm: 0.15, full: 0.08, dark: 0.45, fx: 0.9, fy: 0.55 });
+  const office3 = facade({ cols: 40, rows: 80, lit: 0.6, warm: 0.35, full: 0.35, dark: 0.08, fx: 0.95, fy: 0.4, bands: 4 });
+  const groups = [[], [], []];
+  right.forEach((t, i) => groups[i < 5 ? 2 - (i % 2) : Math.floor(rnd() * 3)].push(t));
+  const rightG = makeDistrict(groups[0], glassMat(office, { intensity: 0.8 }), offTW, offTH); scene.add(rightG);
+  const rightG2 = makeDistrict(groups[1], glassMat(office2, { intensity: 0.9, color: '#0b1018', rough: 0.12 }), offTW, offTH); scene.add(rightG2);
+  const rightG3 = makeDistrict(groups[2], glassMat(office3, { intensity: 0.75, color: '#121a26' }), 40 * 0.5 * WS, offTH); scene.add(rightG3);
+
+  const homes = facade({ cols: 20, rows: 60, lit: 0.36, warm: 0.85, full: 0.06, dark: 0.15, fx: 0.7, fy: 0.5 });
+  const left = [];
+  // Marina Centre hotels and Kallang to the left, mid-rise
+  for (let i = 0; i < 26; i++) left.push({ x: R(-210, -70), z: R(-60, -150), tiers: [[R(6, 12), R(6, 12), R(10, 32)]], crown: rnd() < 0.15 });
+  for (let i = 0; i < 12; i++) left.push({ x: R(-230, -130), z: R(10, 60), tiers: [[R(8, 14), R(8, 14), R(4, 14)]] });
+  const leftG = makeDistrict(left, glassMat(homes, { color: '#121620', intensity: 0.75, rough: 0.35, metal: 0.6 }), 20 * 0.7 * WS, 60 * 0.6 * WS); scene.add(leftG);
+
+  // ships at anchor in the Singapore Strait, far behind the Gardens
+  const sh = [], shc = [];
+  for (let i = 0; i < 110; i++) {
+    sh.push(R(-500, 500), R(0.3, 2.2), R(-330, -520));
+    const warm = rnd() < 0.6; shc.push(1, warm ? 0.85 : 0.95, warm ? 0.6 : 0.9);
+  }
+  const shg = new THREE.BufferGeometry(); shg.setAttribute('position', new THREE.Float32BufferAttribute(sh, 3)); shg.setAttribute('color', new THREE.Float32BufferAttribute(shc, 3));
+  const ships = new THREE.Points(shg, new THREE.PointsMaterial({ size: 1.1, vertexColors: true, transparent: true, opacity: 0.85, fog: false }));
+  scene.add(ships);
+
+  // bumboats
+  const boats = [[-60, 40, 0.7], [30, 56, -0.55], [70, 24, 0.45], [-20, 70, 0.35]].map(([x, z, v]) => {
+    const b = makeBoat(); b.scale.setScalar(0.75); b.position.set(x, 0, z); b.rotation.y = v > 0 ? 0 : Math.PI; b.userData.v = v; scene.add(b); return b;
+  });
+
+  // land, embankments, promenades, traffic, mist, and the promenade you're standing on
+  const shore = createShore(scene);
+  const fg = createForeground(scene);
+
+  // real models replace the hand-built stand-ins as they arrive
+  let canopyMat = null;
+  loadModels(scene, {
+    windowScale: WS,
+    mbsFacade: mbs.userData.facade,
+    onMBS: pivot => { mbs.userData.towers.visible = false; pivot.scale.y *= 1.15; mbs.add(pivot); },   // roofs at ~39 units, right under the SkyPark
+    onLotus: holder => { lotus.visible = false; holder.position.copy(lotus.position); holder.rotation.y = lotus.rotation.y + Math.PI; scene.add(holder); },
+    onTrees: (holder, mats) => { trees.forEach(t => (t.visible = false)); holder.position.set(14, 0.75, -86); holder.rotation.y = 0.2; scene.add(holder); canopyMat = mats.canopy; },
+  });
+
+  let laserLevel = 0;
+  return {
+    scene, water, foreground: fg,
+    setLasers(v) { laserLevel = v; },
+    update(t, dt) {
+      sky.material.uniforms.time.value = t;
+      water.material.uniforms.time.value = t;
+      flyer.userData.wheel.rotation.z = t * 0.02;
+      trees.forEach((tr, i) => tr.userData.mat.color.setHSL((tr.userData.hue + Math.sin(t * 0.06 + i) * 0.04 + 1) % 1, 0.55, 0.5 + 0.06 * Math.sin(t * 0.5 + i * 1.7)));
+      const blink = Math.sin(t * 2.4) > 0.55 ? 1 : 0.08;
+      rightG.userData.red.material.opacity = blink; rightG2.userData.red.material.opacity = blink; rightG3.userData.red.material.opacity = blink; leftG.userData.red.material.opacity = blink; mbs.userData.av.material.opacity = blink;
+      ships.material.opacity = 0.75 + 0.1 * Math.sin(t * 1.3);
+      shore.update(t, dt); fg.update(t);
+      if (canopyMat) canopyMat.emissive.setHSL((0.82 + Math.sin(t * 0.05) * 0.05 + 1) % 1, 0.7, 0.55);
+      boats.forEach(b => { b.position.x += b.userData.v * dt; if (b.position.x > 92) b.position.x = -84; if (b.position.x < -84) b.position.x = 92; b.position.y = Math.sin(t * 1.4 + b.position.z) * 0.06; });
+    },
+  };
+}
