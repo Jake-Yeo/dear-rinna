@@ -9,8 +9,9 @@ export function createLanterns(scene) {
   const seed = new Float32Array(N * 4);       // birth time, rise speed, phase, size
   for (let i = 0; i < N; i++) seed[i * 4] = -1e6;
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(origin, 3));
-  geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4));
+  geo.setAttribute('position', new THREE.BufferAttribute(origin, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4).setUsage(THREE.DynamicDrawUsage));
+  geo.setDrawRange(0, 0);
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     uniforms: { uTime: { value: 0 }, uScale: { value: 400 } },
@@ -19,20 +20,23 @@ export function createLanterns(scene) {
       varying float vAlpha, vFlick;
       void main(){
         float age = uTime - aSeed.x;
-        float alive = step(0.0, age) * step(age, 260.0);
+        if (age < 0.0 || age > 260.0) {
+          vAlpha = 0.0; vFlick = 0.0;
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0;
+          return;
+        }
         vec3 p = position;
         float lift = smoothstep(0.0, 5.0, age);                        // it sits on the water while the flame catches
         p.y += 0.35 + (age - 2.5 * lift) * aSeed.y * lift;
         float sway = min(1.0, age * 0.15);
         p.x += sin(age * 0.33 + aSeed.z) * 0.9 * sway + age * 0.05;
         p.z += cos(age * 0.27 + aSeed.z * 1.7) * 0.9 * sway - age * 0.16;   // the sea breeze carries them east, towards MBS
-        vAlpha = alive * smoothstep(0.0, 1.2, age) * (1.0 - smoothstep(120.0, 170.0, p.y));
+        vAlpha = smoothstep(0.0, 1.2, age) * (1.0 - smoothstep(120.0, 170.0, p.y));
         vec4 mv0 = modelViewMatrix * vec4(p, 1.0);
         vAlpha *= smoothstep(3.0, 9.0, -mv0.z);                         // don't let one fill the screen as we pass
         vFlick = 0.85 + 0.15 * sin(uTime * 9.0 + aSeed.z * 20.0) * sin(uTime * 3.1 + aSeed.z * 7.0);
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_Position = projectionMatrix * mv;
-        gl_PointSize = alive > 0.5 ? clamp(aSeed.w * uScale / -mv.z, 0.0, 40.0) : 0.0;
+        gl_Position = projectionMatrix * mv0;
+        gl_PointSize = clamp(aSeed.w * uScale / -mv0.z, 0.0, 40.0);
       }`,
     fragmentShader: `
       varying float vAlpha, vFlick;
@@ -57,15 +61,19 @@ export function createLanterns(scene) {
   pts.renderOrder = 5;
   scene.add(pts);
 
-  let next = 0, now = 0, rate = 0, acc = 0;
+  let next = 0, count = 0, now = 0, rate = 0, acc = 0;
+  const bufferSize = new THREE.Vector2();
   const area = { x0: -40, x1: 60, z0: 14, z1: 110 };
   function release(x, z, delay = 0) {
     const i = next; next = (next + 1) % N;
+    if (count < N) geo.setDrawRange(0, ++count);
     origin[i * 3] = x; origin[i * 3 + 1] = 0; origin[i * 3 + 2] = z;
     seed[i * 4] = now + delay;
     seed[i * 4 + 1] = 0.55 + Math.random() * 0.6;
     seed[i * 4 + 2] = Math.random() * 6.283;
     seed[i * 4 + 3] = 0.55 + Math.random() * 0.35;
+    geo.attributes.position.addUpdateRange(i * 3, 3);
+    geo.attributes.aSeed.addUpdateRange(i * 4, 4);
     geo.attributes.position.needsUpdate = true;
     geo.attributes.aSeed.needsUpdate = true;
   }
@@ -80,7 +88,7 @@ export function createLanterns(scene) {
     update(t, dt, camera, renderer) {
       now = t;
       mat.uniforms.uTime.value = t;
-      const h = renderer.getDrawingBufferSize(new THREE.Vector2()).y;
+      const h = renderer.getDrawingBufferSize(bufferSize).y;
       mat.uniforms.uScale.value = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
       acc += rate * dt;
       while (acc >= 1) { acc -= 1; release(area.x0 + Math.random() * (area.x1 - area.x0), area.z0 + Math.random() * (area.z1 - area.z0)); }

@@ -31,17 +31,20 @@ export function createFireworks(scene, { max = 7000 } = {}) {
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('size', new THREE.BufferAttribute(size, 1).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('alpha', new THREE.BufferAttribute(alpha, 1).setUsage(THREE.DynamicDrawUsage));
+  geo.setDrawRange(0, 0);
   const mat = pointMaterial();
   const points = new THREE.Points(geo, mat);
   points.frustumCulled = false;
   scene.add(points);
 
-  let cursor = 0;
+  let cursor = 0, first = max, end = 0;
   const shells = [];
   const tmpC = new THREE.Color();
   // kinds: 0 = spark, 1 = rising trail, 2 = glitter (twinkles)
   function spawn(x, y, z, vx, vy, vz, c, s, l, k = 0) {
     const i = cursor; cursor = (cursor + 1) % max;
+    first = Math.min(first, i);
+    end = Math.max(end, i + 1);
     pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
     vel[i * 3] = vx; vel[i * 3 + 1] = vy; vel[i * 3 + 2] = vz;
     tmpC.set(c); col[i * 3] = tmpC.r; col[i * 3 + 1] = tmpC.g; col[i * 3 + 2] = tmpC.b;
@@ -99,17 +102,31 @@ export function createFireworks(scene, { max = 7000 } = {}) {
       }
     }
     const drag = Math.exp(-1.6 * dt);
-    for (let i = 0; i < max; i++) {
-      if (life[i] <= 0) { if (alpha[i] !== 0) alpha[i] = 0; continue; }
+    let nextFirst = max, nextEnd = 0;
+    for (let i = first; i < end; i++) {
+      if (life[i] <= 0) continue;
       life[i] -= dt;
       const kdrag = kind[i] === 1 ? 1 : drag;
       vel[i * 3] *= kdrag; vel[i * 3 + 1] = vel[i * 3 + 1] * kdrag - (kind[i] === 1 ? 0 : 4.2) * dt; vel[i * 3 + 2] *= kdrag;
       pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] += vel[i * 3 + 1] * dt; pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
       const f = Math.max(0, life[i] / maxLife[i]);
       alpha[i] = f * f * (kind[i] === 2 ? (Math.random() < 0.5 ? 1 : 0.15) : 1);
+      if (life[i] > 0) {
+        nextFirst = Math.min(nextFirst, i);
+        nextEnd = i + 1;
+      }
     }
-    geo.attributes.position.needsUpdate = true; geo.attributes.alpha.needsUpdate = true;
-    geo.attributes.color.needsUpdate = true; geo.attributes.size.needsUpdate = true;
+    first = nextFirst;
+    end = nextEnd;
+    const count = Math.max(0, end - first);
+    geo.setDrawRange(count ? first : 0, count);
+    if (count) {
+      // Upload only the range that can be drawn in the scene and its reflection.
+      for (const attr of Object.values(geo.attributes)) {
+        attr.addUpdateRange(first * attr.itemSize, count * attr.itemSize);
+        attr.needsUpdate = true;
+      }
+    }
   }
 
   return { launch, update, palettes: PALETTES };

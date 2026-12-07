@@ -2,7 +2,7 @@
 // Rain trees: the wide umbrella canopies that line every Singapore waterfront, lit warm from below.
 // Palms along the promenades, and lamp posts with a bright head.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 let S = 4242;
 const rnd = () => ((S = (S * 16807) % 2147483647) / 2147483647);
@@ -24,7 +24,7 @@ function rainTreeGeo(seed) {
   const n = 11;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + R(-0.3, 0.3), r = i === 0 ? 0 : R(0.9, 1.6);
-    const b = new THREE.IcosahedronGeometry(R(0.75, 1.05), 0).toNonIndexed();
+    const b = new THREE.IcosahedronGeometry(R(0.75, 1.05), 0);
     b.scale(1.15, R(0.5, 0.65), 1.15);
     b.translate(Math.cos(a) * r, 2.6 + R(-0.15, 0.25) - r * 0.12, Math.sin(a) * r);
     parts.push(paint(b, (c, x, y) => {
@@ -78,12 +78,28 @@ const MAT = () => new THREE.MeshLambertMaterial({ vertexColors: true, flatShadin
 function instances(geos, list, mat) {
   const g = new THREE.Group();
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  geos.forEach((geo, gi) => {
-    const mine = list.filter((_, i) => i % geos.length === gi);
-    if (!mine.length) return;
-    const im = new THREE.InstancedMesh(geo, mat, mine.length);
-    mine.forEach(([x, y, z, sc = 1, rot = 0], i) => { m.compose(v.set(x, y, z), q.setFromAxisAngle(up, rot), s.set(sc, sc * (0.9 + (i % 3) * 0.08), sc)); im.setMatrixAt(i, m); });
-    g.add(im);
+  // A bound per stretch of shore lets both cameras skip trees outside their own frusta.
+  const cellSize = 64;   // scene units
+  geos.forEach((geometry, gi) => {
+    // Index the shared mesh at machine precision so each instance reuses its vertices.
+    const geo = mergeVertices(geometry, Number.EPSILON);
+    const cells = new Map();
+    for (let i = gi; i < list.length; i += geos.length) {
+      const [x, , z] = list[i];
+      const key = `${Math.floor(x / cellSize)}:${Math.floor(z / cellSize)}`;
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(i);
+    }
+    for (const indices of cells.values()) {
+      const mesh = new THREE.InstancedMesh(geo, mat, indices.length);
+      indices.forEach((sourceIndex, i) => {
+        const [x, y, z, sc = 1, rot = 0] = list[sourceIndex];
+        const heightVariant = Math.floor(sourceIndex / geos.length) % 3;
+        m.compose(v.set(x, y, z), q.setFromAxisAngle(up, rot), s.set(sc, sc * (0.9 + heightVariant * 0.08), sc));
+        mesh.setMatrixAt(i, m);
+      });
+      g.add(mesh);
+    }
   });
   return g;
 }

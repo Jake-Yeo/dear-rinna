@@ -24,13 +24,13 @@ TYPE    Cormorant Garamond for her name and headlines, Manrope for small caption
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { background: var(--night); color: var(--ink); overscroll-behavior-y: none; }
 body { margin: 0; font: 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
-body.locked { overflow: hidden; height: 100svh; }
+body.locked { overflow: hidden; height: 100vh; height: 100svh; }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
 button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 [hidden] { display: none !important; }
 
 /* the bay sits behind everything, sized to the large viewport so iOS toolbars don't resize it */
-#bay { position: fixed; left: 0; top: 0; width: 100vw; height: 100lvh; display: block; z-index: 0; }
+#bay { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; height: 100lvh; display: block; z-index: 0; }
 html.pixel #bay { image-rendering: pixelated; image-rendering: crisp-edges; }
 
 .btn-primary { min-height: 50px; padding: 0 30px; border-radius: 99px; font-weight: 600; letter-spacing: .02em; color: var(--ink); border: 1px solid rgba(232, 196, 138, .6); }
@@ -50,12 +50,12 @@ html.pixel #bay { image-rendering: pixelated; image-rendering: crisp-edges; }
 /* ---------- the story ---------- */
 #story { position: relative; z-index: 2; }
 .ch { position: relative; }
-#ch-intro { height: 260svh; }
-#ch-lanterns { height: 560svh; }
-#ch-layers { height: calc(var(--layers, 5) * 80svh + 140svh); }
-#ch-letter { height: 460svh; }
-#ch-finale { height: 260svh; }
-.stick { position: sticky; top: 0; height: 100svh; pointer-events: none; }
+#ch-intro { height: 260vh; height: 260svh; }
+#ch-lanterns { height: 560vh; height: 560svh; }
+#ch-layers { height: calc(var(--layers, 5) * 80vh + 140vh); height: calc(var(--layers, 5) * 80svh + 140svh); }
+#ch-letter { height: 460vh; height: 460svh; }
+#ch-finale { height: 260vh; height: 260svh; }
+.stick { position: sticky; top: 0; height: 100vh; height: 100svh; pointer-events: none; }
 .stick > * { pointer-events: auto; }
 .cap { position: absolute; left: 0; right: 0; padding: 0 22px; text-align: center; text-shadow: var(--shadow); }
 .cap.top { top: calc(18px + var(--safe-t)); }
@@ -63,7 +63,7 @@ html.pixel #bay { image-rendering: pixelated; image-rendering: crisp-edges; }
 .cap-sub { margin: 4px 0 0; font-size: 13px; color: var(--soft); }
 
 /* intro greeting */
-.title { position: absolute; left: 0; right: 0; top: calc(8svh + var(--safe-t)); padding: 0 24px; text-align: center; opacity: 0; transform: translateY(10px); transition: opacity 2.2s ease .6s, transform 2.2s ease .6s; }
+.title { position: absolute; left: 0; right: 0; top: calc(8vh + var(--safe-t)); top: calc(8svh + var(--safe-t)); padding: 0 24px; text-align: center; opacity: 0; transform: translateY(10px); transition: opacity 2.2s ease .6s, transform 2.2s ease .6s; }
 body.begun .title, body:not(.locked) .title { opacity: 1; transform: none; }
 .title-zh { margin: 0 0 10px; font: 700 15px/1 var(--zh); letter-spacing: .5em; padding-left: .5em; color: var(--gold); text-shadow: var(--shadow); }
 .title-en { margin: 0; font: italic 500 clamp(40px, 11.5vw, 68px)/1.02 var(--serif); text-wrap: balance; text-shadow: var(--shadow); }
@@ -109,7 +109,7 @@ body.scrolled .scroll-hint { opacity: 0; }
 .ab-line { width: 60%; height: 2px; background: rgba(255, 211, 107, .55); border-radius: 2px; }
 .ab-flap { position: absolute; left: 0; right: 0; top: 0; height: 46%; transform-origin: top; transform: rotateX(calc(var(--open) * 180deg));
   background: linear-gradient(180deg, #b8151f, #d0222c); clip-path: polygon(0 0, 100% 0, 100% 56%, 50% 96%, 0 56%); border-radius: 12px 12px 0 0; }
-.letter { position: absolute; left: 14px; right: 14px; top: 34svh; bottom: calc(16px + var(--safe-b)); max-width: 540px; margin: 0 auto; overflow: hidden;
+.letter { position: absolute; left: 14px; right: 14px; top: 34vh; top: 34svh; bottom: calc(16px + var(--safe-b)); max-width: 540px; margin: 0 auto; overflow: hidden;
   border-radius: 18px; background: rgba(12, 9, 22, .58); backdrop-filter: blur(10px) saturate(1.2); -webkit-backdrop-filter: blur(10px) saturate(1.2);
   border: 1px solid rgba(255, 220, 170, .16); color: var(--ink); box-shadow: 0 20px 50px -20px rgba(0, 0, 0, .8); opacity: 0; pointer-events: none;
   -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%); }

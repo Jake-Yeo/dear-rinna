@@ -52,7 +52,8 @@ function radialTexture(stops) {
   g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-const GLOW = () => radialTexture([[0, 'rgba(255,255,255,1)'], [0.2, 'rgba(255,255,255,.5)'], [1, 'rgba(255,255,255,0)']]);
+let glowTexture;
+const GLOW = () => glowTexture ??= radialTexture([[0, 'rgba(255,255,255,1)'], [0.2, 'rgba(255,255,255,.5)'], [1, 'rgba(255,255,255,0)']]);
 
 // ─────────────────────────────── sky ───────────────────────────────
 // Humid tropical night: low clouds lit orange-grey from below by the city, a hazy moon.
@@ -77,23 +78,29 @@ function makeSky() {
         c = mix(c, mid, smoothstep(0.04, 0.22, y));
         c = mix(c, zen, smoothstep(0.2, 0.75, y));
         // clouds on a plane above the city
-        float yy = max(y, 0.02);
-        vec2 uv = d.xz / (yy + 0.08) * 0.9;
-        float cl = fbm(uv * 0.9 + vec2(time*0.006, time*0.0035));
-        float cov = smoothstep(0.42, 0.78, cl) * smoothstep(0.0, 0.09, y);
-        float under = smoothstep(0.55, 0.3, y);                       // lower clouds catch more city light
-        vec3 cloud = mix(vec3(0.030,0.040,0.095), vec3(0.20,0.13,0.26), under * 0.9);
-        cloud *= 0.75 + 0.5*fbm(uv*2.3 - time*0.01);
-        c = mix(c, cloud, cov * 0.92);
+        float cov = 0.;
+        if (y > 0.) {
+          vec2 uv = d.xz / (max(y, 0.02) + 0.08) * 0.9;
+          float cl = fbm(uv * 0.9 + vec2(time*0.006, time*0.0035));
+          cov = smoothstep(0.42, 0.78, cl) * smoothstep(0.0, 0.09, y);
+          if (cov > 0.) {
+            float under = 1. - smoothstep(0.3, 0.55, y);            // lower clouds catch more city light
+            vec3 cloud = mix(vec3(0.030,0.040,0.095), vec3(0.20,0.13,0.26), under * 0.9);
+            cloud *= 0.75 + 0.5*fbm(uv*2.3 - time*0.01);
+            c = mix(c, cloud, cov * 0.92);
+          }
+        }
         // moon behind thin cloud: soft halo, disc dimmed by cover
         float m = max(dot(d, moonDir), 0.);
         float disc = smoothstep(0.99972, 0.99985, m);
         c += vec3(0.62,0.6,0.55) * disc * (1. - cov*0.75);
         c += vec3(0.10,0.095,0.085) * pow(m, 400.) * (1. - cov*0.4) + vec3(0.035,0.033,0.03) * pow(m, 30.) * (0.5 + cov);
         // a few stars in the clear patches high up
-        vec2 sp = floor(d.xz / (y + 0.2) * 260.);
-        float st = step(0.9985, h(sp)) * smoothstep(0.35, 0.8, y) * (1. - cov);
-        c += vec3(st) * 0.6 * (0.6 + 0.4*sin(time*2. + h(sp+3.)*40.));
+        if (y > 0.35) {
+          vec2 sp = floor(d.xz / (y + 0.2) * 260.);
+          float st = step(0.9985, h(sp)) * smoothstep(0.35, 0.8, y) * (1. - cov);
+          c += vec3(st) * 0.6 * (0.6 + 0.4*sin(time*2. + h(sp+3.)*40.));
+        }
         gl_FragColor = vec4(c, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -142,6 +149,8 @@ function makeWater(renderer) {
     textureWidth: Math.max(512, size.x * 0.6), textureHeight: Math.max(512, size.y * 0.6),
     clipBias: 0.002, shader, multisample: 4,
   });
+  // The water shader samples only the resolved color. Keep depth testing in the mirror.
+  water.getRenderTarget().resolveDepthBuffer = false;
   water.rotation.x = -Math.PI / 2;
   return water;
 }
@@ -395,6 +404,16 @@ function makeBoat() {
 }
 
 // ─────────────────────────────── assemble ───────────────────────────────
+function removeStandIn(group) {
+  group.removeFromParent();
+  const resources = new Set();
+  group.traverse(o => {
+    if (o.geometry && !o.isSprite) resources.add(o.geometry);   // Three shares sprite geometry
+    if (o.material) resources.add(o.material);
+  });
+  resources.forEach(resource => resource.dispose());
+}
+
 export function createBay(renderer, { pixel = false } = {}) {
   // pixel art: windows ~2.6x bigger so each room lands on a whole art pixel
   const WS = pixel ? 2.6 : 1;
@@ -406,10 +425,29 @@ export function createBay(renderer, { pixel = false } = {}) {
 
   const sky = makeSky(); scene.add(sky);
   // environment map from the sky, so glass and steel reflect the clouds and city glow
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envScene = new THREE.Scene(); envScene.add(makeSky());
-  scene.environment = pmrem.fromScene(envScene, 0.03).texture;
-  pmrem.dispose();
+  let environmentTarget;
+  function releaseEnvironment() {
+    scene.environment = null;
+    environmentTarget?.dispose();
+    environmentTarget = null;
+  }
+  function refreshEnvironment() {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = new THREE.Scene();
+    const envSky = makeSky();
+    envScene.add(envSky);
+    try {
+      const next = pmrem.fromScene(envScene, 0.03);
+      scene.environment = next.texture;
+      environmentTarget?.dispose();
+      environmentTarget = next;
+    } finally {
+      pmrem.dispose();
+      envSky.geometry.dispose();
+      envSky.material.dispose();
+    }
+  }
+  refreshEnvironment();
 
   const water = makeWater(renderer); scene.add(water);
   const mbs = buildMBS({ WS }); scene.add(mbs);
@@ -474,13 +512,25 @@ export function createBay(renderer, { pixel = false } = {}) {
   let canopyMat = null;
   loadModels(scene, {
     windowScale: WS,
-    onLotus: holder => { lotus.visible = false; holder.position.copy(lotus.position); holder.rotation.y = lotus.rotation.y + Math.PI; scene.add(holder); },
-    onTrees: (holder, mats) => { trees.forEach(t => (t.visible = false)); holder.position.set(14, 0.75, -86); holder.rotation.y = 0.2; scene.add(holder); canopyMat = mats.canopy; },
+    onLotus: holder => {
+      holder.position.copy(lotus.position);
+      holder.rotation.y = lotus.rotation.y + Math.PI;
+      scene.add(holder);
+      removeStandIn(lotus);
+    },
+    onTrees: (holder, mats) => {
+      holder.position.set(14, 0.75, -86);
+      holder.rotation.y = 0.2;
+      scene.add(holder);
+      trees.forEach(removeStandIn);
+      trees.length = 0;
+      canopyMat = mats.canopy;
+    },
   });
 
   let laserLevel = 0;
   return {
-    scene, water, foreground: fg,
+    scene, water, foreground: fg, refreshEnvironment, releaseEnvironment,
     setLasers(v) { laserLevel = v; },
     update(t, dt) {
       sky.material.uniforms.time.value = t;

@@ -16,7 +16,7 @@ const clamp01 = v => Math.min(1, Math.max(0, v));
 const smooth = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-// ?style=pixel renders the bay as pixel art: tiny resolution, night palette, ordered dithering
+// The bay's pixel-art grid stays the same on every device.
 const QS = new URLSearchParams(location.search);
 const PIXEL = true;   // pixel art is the only style now
 let CAM = QS.get('cam') ? QS.get('cam').split(',').map(Number) : null;   // testing: ?cam=x,y,z,lookX,lookY,lookZ
@@ -39,25 +39,24 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 } catch (e) { $('noGL').hidden = false; $('gate').classList.remove('show'); throw e; }
-const pixelDpr = () => { const { w, h } = size(); return Math.min(1, (w < h ? 200 : 380) / w); };
-const maxDpr = Math.min(window.devicePixelRatio || 1, 2);
-let dpr = PIXEL ? pixelDpr() : maxDpr;
-renderer.setPixelRatio(dpr);
-renderer.setSize(size().w, size().h, false);
+const pixelRatio = (w, h) => PIXEL ? Math.min(1, (w < h ? 200 : 380) / w) : Math.min(window.devicePixelRatio || 1, 2);
+const initialSize = size();
+const bufferSize = new THREE.Vector2();
+renderer.setDrawingBufferSize(initialSize.w, initialSize.h, pixelRatio(initialSize.w, initialSize.h));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
 
-const camera = new THREE.PerspectiveCamera(52, size().w / size().h, 0.5, 3000);
+const camera = new THREE.PerspectiveCamera(52, initialSize.w / initialSize.h, 0.5, 3000);
 const bay = createBay(renderer, { pixel: PIXEL });
 const scene = bay.scene;
 const fw = createFireworks(scene);
 const lanterns = createLanterns(scene);
 
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: PIXEL ? 0 : 4 }));
-composer.setPixelRatio(dpr);
-composer.setSize(size().w, size().h);
+// Size the passes in drawing-buffer pixels so resizing allocates each target once.
+composer.setPixelRatio(1);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = PIXEL ? new UnrealBloomPass(new THREE.Vector2(size().w, size().h), 0.4, 0.3, 0.6) : new UnrealBloomPass(new THREE.Vector2(size().w, size().h), 0.55, 0.55, 0.62);
+const bloom = PIXEL ? new UnrealBloomPass(renderer.getDrawingBufferSize(bufferSize), 0.4, 0.3, 0.6) : new UnrealBloomPass(renderer.getDrawingBufferSize(bufferSize), 0.55, 0.55, 0.62);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const PALETTE = [
@@ -100,26 +99,21 @@ const grade = new ShaderPass({
     }`,
 });
 composer.addPass(grade);
-let useBloom = true;
 
 // ---------- photos ----------
 let manifest = sampleManifest();
-const fontsReady = Promise.race([
-  Promise.all([document.fonts.load('italic 500 40px "Cormorant Garamond"'), document.fonts.load('italic 600 40px "Cormorant Garamond"'), document.fonts.load('500 20px Manrope')]),
-  new Promise(r => setTimeout(r, 3000)),
-]);
-const manifestReady = fetch('photos.json', { cache: 'no-cache' })
-  .then(r => (r.ok ? r.json() : null))
-  .then(m => { if (m && m.years && m.years.length) manifest = m; })
-  .catch(() => {})
-  .then(() => fontsReady)
-  .then(() => {
-  });
+function loadPhotoManifest() {
+  fetch('photos.json', { cache: 'no-cache' })
+    .then(r => r.ok ? r.json() : null)
+    .then(m => { if (m?.years?.length) manifest = m; })
+    .catch(() => {});   // the sample manifest is available while photos load
+}
 
 // ---------- layout ----------
 const look = V(0, 0, 0), pos = V(0, 0, 0);
 const tLook = V(0, 0, 0), tPos = V(0, 0, 0);
 let layout = {};
+let routes = null;
 function computeLayout() {
   // The opening view is the classic one from Merlion Park: the Merlion close on the right,
   // spouting into the bay, Marina Bay Sands across the water. Portrait phones stand a little
@@ -130,19 +124,21 @@ function computeLayout() {
     gate: { pos: V(-40, 9, 96), look: V(0, 24, -12) },
   };
 }
-let lastW = 0;
+let lastW = 0, lastH = 0;
 function onResize() {
   const { w, h } = size();
   // iOS shows/hides its toolbar while scrolling; the canvas is sized to the large viewport, so ignore that
-  if (w === lastW && Math.abs(h - renderer.domElement.height / renderer.getPixelRatio()) < 2) return;
-  lastW = w;
-  if (PIXEL) { dpr = pixelDpr(); renderer.setPixelRatio(dpr); composer.setPixelRatio(dpr); }
+  if (w === lastW && h === lastH) return;
+  lastW = w; lastH = h;
   camera.aspect = w / h;
   camera.fov = camera.aspect < 1 ? 56 : 48;
   camera.updateProjectionMatrix();
-  renderer.setSize(w, h, false);
-  composer.setSize(w, h);
-  bloom.resolution.set(w, h);
+  renderer.getSize(bufferSize);
+  if (w !== bufferSize.x || h !== bufferSize.y) {
+    renderer.setDrawingBufferSize(w, h, pixelRatio(w, h));
+  }
+  renderer.getDrawingBufferSize(bufferSize);
+  composer.setSize(bufferSize.x, bufferSize.y);
   computeLayout();
   routes = null;
 }
@@ -171,12 +167,15 @@ function activeChapter() {
 
 // ---------- opening ----------
 let started = false, startT = 0;
+const openButton = $('openBtn');
 document.body.classList.add('locked');
-$('openBtn').addEventListener('click', async () => {
-  try { if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch {}
+openButton.addEventListener('click', () => {
+  // iOS can leave the motion permission prompt pending while the story starts.
+  try { window.DeviceOrientationEvent?.requestPermission?.().catch(() => {}); } catch {}
   start();
 });
 function start() {
+  if (started) return;
   started = true; startT = performance.now();
   $('gate').classList.remove('show');
   document.body.classList.remove('locked');
@@ -295,7 +294,6 @@ function updateLetter(p) {
 // ended along a curve (through a control point, so it never cuts through a building).
 const catmull = pts => new THREE.CatmullRomCurve3(pts, false, 'centripetal');
 const bez = (a, c, b, t) => a.clone().multiplyScalar((1 - t) * (1 - t)).addScaledVector(c, 2 * (1 - t) * t).addScaledVector(b, t * t);
-let routes = null;
 // Every stop is framed after a real photo of the bay.
 function buildRoutes() {
   const h = layout.hub;
@@ -337,8 +335,13 @@ function routePose(i, p) {
 
 // ---------- frame loop ----------
 let lastCh = '', lanternsWarm = false;
-let lastNow = performance.now(), elapsed = 0, frameTimes = [], lastCheck = 0, nextFw = 0, finaleShown = false;
+let lastNow = performance.now(), elapsed = 0, nextFw = 0, finaleShown = false;
+let ready = false, pageActive = true, contextLost = false, needsEnvironment = false;
 function frame() {
+  if (needsEnvironment) {
+    bay.refreshEnvironment();
+    needsEnvironment = false;
+  }
   const now = performance.now(); const dt = Math.min((now - lastNow) / 1000, 0.05); lastNow = now; elapsed += dt;
   const t = elapsed;
   tilt.x += (tilt.tx - tilt.x) * Math.min(1, dt * 3);
@@ -391,26 +394,37 @@ function frame() {
   lanterns.update(t, dt, camera, renderer);
 
   grade.uniforms.time.value = t; grade.uniforms.aspect.value = camera.aspect;
-  if (useBloom) composer.render(); else renderer.render(scene, camera);
-
-  frameTimes.push(dt);
-  if (t - lastCheck > 2.5 && frameTimes.length > 60) {
-    const avg = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length;
-    frameTimes = []; lastCheck = t;
-    if (avg > 0.026 && !PIXEL) {
-      if (dpr > 1.25) { dpr = Math.max(1, dpr - 0.5); renderer.setPixelRatio(dpr); composer.setPixelRatio(dpr); lastW = 0; onResize(); }
-      else if (useBloom) useBloom = false;
-    }
+  composer.render();
+  if (!ready && !renderer.getContext().isContextLost()) {
+    ready = true;
+    openButton.disabled = false;
+    openButton.textContent = 'Open';
+    loadPhotoManifest();
+    if (QS.get('ch')) setTimeout(() => { const c = $(QS.get('ch')); if (c) scrollTo(0, c.offsetTop + (Number(QS.get('p') || 0) * (c.offsetHeight - innerHeight))); }, 400);
   }
 }
 
-Promise.all([fontsReady, manifestReady]).then(() => {
-  lanterns.burst(24, 140);   // a few already drifting high over the bay
-  renderer.setAnimationLoop(frame);
-  const btn = $('openBtn');
-  btn.disabled = false; btn.textContent = 'Open';
-  if (QS.get('skip')) { pos.copy(layout.hub.pos); look.copy(layout.hub.look); start(); startT -= 10000; }
-  if (QS.get('ch')) setTimeout(() => { const c = $(QS.get('ch')); if (c) scrollTo(0, c.offsetTop + (Number(QS.get('p') || 0) * (c.offsetHeight - innerHeight))); }, 400);
+function syncAnimation() {
+  lastNow = performance.now();
+  renderer.setAnimationLoop(pageActive && !document.hidden && !contextLost ? frame : null);
+}
+document.addEventListener('visibilitychange', syncAnimation);
+addEventListener('pagehide', () => { pageActive = false; syncAnimation(); });
+addEventListener('pageshow', () => { pageActive = true; syncAnimation(); });
+canvas.addEventListener('webglcontextlost', event => {
+  event.preventDefault();
+  contextLost = true;
+  syncAnimation();
+  bay.releaseEnvironment();
 });
-document.addEventListener('visibilitychange', () => { lastNow = performance.now(); renderer.setAnimationLoop(document.hidden ? null : frame); });
+canvas.addEventListener('webglcontextrestored', () => {
+  contextLost = false;
+  // The reflection and composer targets are recreated by Three. The baked sky needs a fresh render.
+  needsEnvironment = true;
+  syncAnimation();
+});
+
+lanterns.burst(24, 140);   // a few already drifting high over the bay
+if (QS.get('skip')) { pos.copy(layout.hub.pos); look.copy(layout.hub.look); start(); startT -= 10000; }
 window.__bay = { scene, renderer, openLightbox };
+syncAnimation();
