@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#070a1f">
+<meta name="theme-color" content="#05060d">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="robots" content="noindex">
 <title>Dear Rinna</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%23070a1f%22/%3E%3Cpath d=%22M16 5l2.6 7.4L26 15l-7.4 2.6L16 25l-2.6-7.4L6 15l7.4-2.6z%22 fill=%22%23ffcf7a%22/%3E%3C/svg%3E">
-<link rel="preload" href="fonts/cormorant-garamond-latin-600-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/cormorant-garamond-latin-500-italic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -17,47 +17,84 @@
 
 <!-- opening screen -->
 <section id="gate" class="screen show">
-    <h1 class="gate-title">Dear <span data-c="name">Rinna</span>,</h1>
+  <h1 class="gate-title">Dear <span data-c="name">Rinna</span>,</h1>
   <p class="gate-sub">Something made with love, from Singapore to wherever you are tonight.</p>
   <button id="openBtn" class="btn-primary" disabled>Loading…</button>
-  <p class="gate-hint">Hold your phone upright</p>
+  <p class="gate-hint">Hold your phone upright, then scroll</p>
 </section>
 
-<button id="skipBtn" class="chip skip" hidden>Skip</button>
-
-<header id="title" class="title" aria-live="polite">
-  <p class="title-zh" data-c="skyLine2">生日快乐 妈妈</p>
-  <h1 class="title-en"><span data-c="skyLine1">Happy Birthday</span>, <span data-c="callHer">Mom</span></h1>
-  <p class="title-from" data-c="fromLine"></p>
-</header>
-
-<!-- hub -->
-<nav id="hub" class="menu" aria-label="Explore" hidden>
-  <button class="item" data-room="memories"><span class="item-name">Memory Bay</span><span class="item-sub">Every year since 2002</span><span class="item-go" aria-hidden="true">→</span></button>
-  <button class="item" data-room="layers"><span class="item-name">Layers of Love</span><span class="item-sub">A kueh lapis of messages</span><span class="item-go" aria-hidden="true">→</span></button>
-  <button class="item" data-room="letter"><span class="item-name">Your Ang Bao</span><span class="item-sub">A letter inside</span><span class="item-go" aria-hidden="true">→</span></button>
-  <button class="item" data-room="fireworks"><span class="item-name">Light the Sky</span><span class="item-sub">Fireworks over the bay</span><span class="item-go" aria-hidden="true">→</span></button>
-  <button id="replayBtn" class="link">Watch the opening again</button>
-  <button id="styleBtn" class="link">Switch to pixel art</button>
-  <p class="credits">3D models: Helix Bridge by <a href="https://sketchfab.com/Sengchor" target="_blank" rel="noopener">Sengchor</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>); Marina Bay Sands by Hafidh I.; Supertrees and ArtScience Museum by wilbert J. (3D Warehouse)</p>
-</nav>
-
-<!-- Memory Bay controls -->
-<section id="memUI" class="room-ui" hidden>
-  <header class="room-top">
-    <button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-    <div class="mem-year"><span id="memYear">2002</span><small id="memTitle"></small></div>
-  </header>
-  <p id="memSample" class="sample-note" hidden>Sample frames. Add photos to the <b>photos/</b> folder and they replace these.</p>
-  <div class="mem-bottom">
-    <p class="hint">Swipe to drift through the years · tap a photo</p>
-    <div class="scrub">
-      <span id="scrubFirst">2002</span>
-      <input type="range" id="scrub" min="0" max="20" step="1" value="0" aria-label="Year">
-      <span id="scrubLast">2026</span>
+<!-- the story: scroll moves the camera -->
+<main id="story" aria-label="Your birthday">
+  <section class="ch" id="ch-intro" data-label="Happy birthday">
+    <div class="stick">
+      <header class="title">
+        <p class="title-zh" data-c="skyLine2">生日快乐 妈妈</p>
+        <h1 class="title-en"><span data-c="skyLine1">Happy Birthday</span>, <span data-c="callHer">Mom</span></h1>
+        <p class="title-from" data-c="fromLine"></p>
+      </header>
+      <p class="scroll-hint" aria-hidden="true">Scroll<span></span></p>
     </div>
-  </div>
-</section>
+  </section>
+
+  <section class="ch" id="ch-mem" data-label="Memory Bay">
+    <div class="stick">
+      <div class="cap top">
+        <p class="eyebrow">Memory Bay</p>
+        <p class="mem-year"><span id="memYear">2002</span> <small id="memTitle"></small></p>
+      </div>
+      <p class="cap bottom" id="memHint">Keep scrolling to travel through the years. Tap a photo to look closer.</p>
+    </div>
+  </section>
+
+  <section class="ch" id="ch-layers" data-label="Layers of Love">
+    <div class="stick layers-stage">
+      <div class="cap top">
+        <p class="eyebrow">Layers of Love</p>
+        <p class="cap-sub" id="peelCount">A kueh lapis, one layer for each of us</p>
+      </div>
+      <div class="cake-wrap"><div id="cake" class="cake"></div></div>
+      <div id="msgCard" class="msg-card">
+        <span class="msg-swatch"></span>
+        <p class="msg-from"></p>
+        <p class="msg-text"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="ch" id="ch-letter" data-label="Your ang bao">
+    <div class="stick letter-stage">
+      <div class="cap top"><p class="eyebrow">Your Ang Bao</p></div>
+      <div class="angbao" id="angbao">
+        <div class="ab-back"></div>
+        <div class="ab-front"><span class="seal">寿</span><span class="ab-line"></span></div>
+        <div class="ab-flap"></div>
+      </div>
+      <article class="letter" id="letter">
+        <div class="letter-inner" id="letterInner">
+          <p class="letter-greet" data-c="letter.greeting"></p>
+          <div id="letterBody"></div>
+          <p class="letter-sign"><span data-c="letter.signoff"></span><br><span class="sig" data-c="letter.signature"></span></p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="ch" id="ch-finale" data-label="Fireworks">
+    <div class="stick">
+      <div class="cap top finale">
+        <p class="finale-title">Happy birthday, <span data-c="callHer">Mom</span></p>
+        <p class="cap-sub">Tap the sky to light it up</p>
+      </div>
+      <div class="cap bottom end">
+        <button id="replayBtn" class="link">Back to the start</button>
+        <button id="styleBtn" class="link">Switch to pixel art</button>
+        <p class="credits">3D models: Helix Bridge by <a href="https://sketchfab.com/Sengchor" target="_blank" rel="noopener">Sengchor</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>); Marina Bay Sands by Hafidh I.; Supertrees and ArtScience Museum by wilbert J. (3D Warehouse)</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<nav id="dots" class="dots" aria-label="Chapters"></nav>
 
 <!-- photo viewer -->
 <section id="lightbox" class="lightbox" hidden aria-label="Photo viewer">
@@ -66,54 +103,6 @@
     <button class="back round" id="lbClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
   </header>
   <div id="lbTrack" class="lb-track"></div>
-</section>
-
-<!-- Layers of Love -->
-<section id="layersRoom" class="room" hidden>
-  <header class="room-top">
-    <button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-    <div><h2>Layers of Love</h2><p class="room-sub">One layer for each of us. Tap to peel.</p></div>
-  </header>
-  <div class="cake-stage">
-    <div id="cake" class="cake"></div>
-    <div class="plate"></div>
-  </div>
-  <p id="peelCount" class="peel-count"></p>
-  <div id="msgCard" class="msg-card" hidden>
-    <span class="msg-swatch"></span>
-    <p class="msg-from"></p>
-    <p class="msg-text"></p>
-    <button class="btn-primary small" id="msgClose">Next layer</button>
-  </div>
-</section>
-
-<!-- Ang bao letter -->
-<section id="letterRoom" class="room" hidden>
-  <header class="room-top">
-    <button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-    <div><h2>Your Ang Bao</h2><p class="room-sub" id="angHint">Tap to open</p></div>
-  </header>
-  <div class="angbao-stage">
-    <button id="angbao" class="angbao" aria-label="Open the ang bao">
-      <div class="letter" id="letter">
-        <p class="letter-greet" data-c="letter.greeting"></p>
-        <div id="letterBody"></div>
-        <p class="letter-sign"><span data-c="letter.signoff"></span><br><span class="sig" data-c="letter.signature"></span></p>
-      </div>
-      <div class="ab-back"></div>
-      <div class="ab-front"><span class="seal">寿</span><span class="ab-line"></span></div>
-      <div class="ab-flap"></div>
-    </button>
-  </div>
-</section>
-
-<!-- Fireworks controls -->
-<section id="fwUI" class="room-ui" hidden>
-  <header class="room-top">
-    <button class="back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-    <div><h2>Light the Sky</h2><p class="room-sub">Tap anywhere above the bay</p></div>
-  </header>
-  <div class="fw-bottom"><button id="finaleBtn" class="btn-primary">Grand finale</button></div>
 </section>
 
 <p id="noGL" class="nogl" hidden>This surprise needs a newer browser. Try opening the link in Safari or Chrome.</p>

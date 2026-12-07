@@ -418,6 +418,10 @@ export function createBay(renderer, { pixel = false } = {}) {
   [[-10, -78, 9], [-4, -86, 10.5], [3, -74, 8], [9, -90, 7], [15, -80, 10], [21, -92, 8.5], [27, -76, 6.5], [33, -88, 9.5], [-16, -92, 7.5], [38, -96, 7]].forEach(([x, z, h], i) => {
     const t = makeSupertree(h, 0.79 + (i % 3) * 0.04); t.position.set(x, 0, z); scene.add(t); trees.push(t);
   });
+  const gl = [];
+  for (let i = 0; i < 260; i++) { const a = R(0, Math.PI * 2), r = R(4, 40); gl.push(14 + Math.cos(a) * r, 0.95, -86 + Math.sin(a) * r * 0.9); }
+  const glg = new THREE.BufferGeometry(); glg.setAttribute('position', new THREE.Float32BufferAttribute(gl, 3));
+  scene.add(new THREE.Points(glg, new THREE.PointsMaterial({ color: '#ffd6a0', size: 0.22 })));
   const d1 = makeDome(11, 5, 7); d1.position.set(46, 0, -82); scene.add(d1);
   const d2 = makeDome(9, 5.5, 6); d2.position.set(62, 0, -92); scene.add(d2);
 
