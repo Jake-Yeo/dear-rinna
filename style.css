@@ -51,7 +51,7 @@ html.pixel #bay { image-rendering: pixelated; image-rendering: crisp-edges; }
 #story { position: relative; z-index: 2; }
 .ch { position: relative; }
 #ch-intro { height: 260svh; }
-#ch-mem { height: calc(var(--years, 25) * 46svh + 60svh); }
+#ch-lanterns { height: 560svh; }
 #ch-layers { height: calc(var(--layers, 5) * 80svh + 140svh); }
 #ch-letter { height: 460svh; }
 #ch-finale { height: 260svh; }

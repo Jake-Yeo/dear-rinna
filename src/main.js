@@ -7,7 +7,8 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import content from '../content.js';
 import { createBay } from './scene.js';
 import { createFireworks } from './fireworks.js';
-import { createMemories, sampleManifest, HELIX } from './memories.js';
+import { sampleManifest } from './memories.js';
+import { createLanterns } from './lanterns.js';
 
 const $ = id => document.getElementById(id);
 const clean = s => String(s ?? '').replace(/^\s*✏️\s*/u, '');
@@ -17,7 +18,9 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // ?style=pixel renders the bay as pixel art: tiny resolution, night palette, ordered dithering
 const QS = new URLSearchParams(location.search);
-const PIXEL = QS.get('style') === 'pixel';
+const PIXEL = true;   // pixel art is the only style now
+let CAM = QS.get('cam') ? QS.get('cam').split(',').map(Number) : null;   // testing: ?cam=x,y,z,lookX,lookY,lookZ
+window.__cam = a => { CAM = a; };
 document.documentElement.classList.toggle('pixel', PIXEL);
 document.documentElement.classList.toggle('clean', QS.has('clean'));
 
@@ -48,6 +51,7 @@ const camera = new THREE.PerspectiveCamera(52, size().w / size().h, 0.5, 3000);
 const bay = createBay(renderer, { pixel: PIXEL });
 const scene = bay.scene;
 const fw = createFireworks(scene);
+const lanterns = createLanterns(scene);
 
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: PIXEL ? 0 : 4 }));
 composer.setPixelRatio(dpr);
@@ -56,9 +60,18 @@ composer.addPass(new RenderPass(scene, camera));
 const bloom = PIXEL ? new UnrealBloomPass(new THREE.Vector2(size().w, size().h), 0.4, 0.3, 0.6) : new UnrealBloomPass(new THREE.Vector2(size().w, size().h), 0.55, 0.55, 0.62);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
-const PALETTE = ['#05060d', '#0b0f1e', '#10152a', '#141a30', '#181d36', '#1f2544', '#25223f', '#2e2a4f', '#332c4a', '#3f3558', '#4a3a55', '#5a4554', '#695060', '#7a5a5e', '#9c7468',
-  '#c98d64', '#e8b07a', '#ffd9a0', '#fff3dc', '#f6c46c', '#b8813f', '#6e4a2a', '#cfe0f2', '#8aa6c8', '#4f6a8f',
-  '#c45cd6', '#8a3fa0', '#ff8fc8', '#3fb7a8', '#2a6b73', '#d9343a', '#0f2236', '#1a3a52', '#26303f'].map(h => new THREE.Color(h));
+const PALETTE = [
+  // night blues, from the zenith down to the city glow
+  '#03050c', '#070c1c', '#0a1430', '#0e1d44', '#14295c', '#1c3a78', '#2a5290', '#3d6aa8', '#5a86c0',
+  // greys and purples for the clouds, steel and shadow
+  '#141a30', '#1f2544', '#26303f', '#2e2a4f', '#3a2f66', '#52407a', '#3f3558', '#5a4554', '#7a5a5e', '#9c7468',
+  // lamplight, windows, gold
+  '#6e4a2a', '#b8813f', '#c98d64', '#e8b07a', '#f6c46c', '#ffcc4d', '#ffd9a0', '#fff3dc',
+  // cool whites and glass
+  '#cfe0f2', '#8aa6c8', '#4f6a8f',
+  // the colours of the lights: Supertree magenta, Shoppes violet, pool teal, aviation red, greens
+  '#c45cd6', '#8a3fa0', '#5d3a80', '#ff8fc8', '#3fb7a8', '#2a6b73', '#4fc3d6', '#d9343a', '#16301f', '#2a5233', '#5a7a3a',
+].map(h => new THREE.Color(h));
 PALETTE.forEach(c => c.convertLinearToSRGB());
 // film finish (teal/amber split tone, vignette, grain) or, in pixel mode, palette + ordered dither
 const grade = new ShaderPass({
@@ -91,7 +104,6 @@ let useBloom = true;
 
 // ---------- photos ----------
 let manifest = sampleManifest();
-let memories = null;
 const fontsReady = Promise.race([
   Promise.all([document.fonts.load('italic 500 40px "Cormorant Garamond"'), document.fonts.load('italic 600 40px "Cormorant Garamond"'), document.fonts.load('500 20px Manrope')]),
   new Promise(r => setTimeout(r, 3000)),
@@ -102,9 +114,6 @@ const manifestReady = fetch('photos.json', { cache: 'no-cache' })
   .catch(() => {})
   .then(() => fontsReady)
   .then(() => {
-    memories = createMemories(scene, manifest);
-    document.documentElement.style.setProperty('--years', manifest.years.length);
-    if (manifest.sample) $('memHint').textContent = 'These are sample frames until real photos are added. Keep scrolling through the years.';
   });
 
 // ---------- layout ----------
@@ -112,22 +121,14 @@ const look = V(0, 0, 0), pos = V(0, 0, 0);
 const tLook = V(0, 0, 0), tPos = V(0, 0, 0);
 let layout = {};
 function computeLayout() {
-  // The classic view across the bay: MBS a little right of centre, ArtScience and the
-  // Helix Bridge to its left, the financial district to its right. Horizon ~62% down.
-  const a = camera.aspect, vt = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const needW = a < 1 ? 104 : 160, cx = a < 1 ? -6 : -10;
-  const halfH = Math.max(46 / 0.62, needW / 2 / a);
-  const dist = halfH / vt;
-  const lookY = 0.22 * halfH;
+  // The opening view is the classic one from Merlion Park: the Merlion close on the right,
+  // spouting into the bay, Marina Bay Sands across the water. Portrait phones stand a little
+  // further back so the whole SkyPark fits.
+  const a = camera.aspect, back = a < 1 ? 1 : 0;
   layout = {
-    dist, visW: 2 * halfH * a,
-    hub: { pos: V(cx, 3.2, -12 + dist), look: V(cx, lookY, -12) },
-    gate: { pos: V(cx + 30, 6, -12 + dist + 220), look: V(cx, lookY + 10, -12) },
-    // close, slowly drifting views of MBS for the messages and the letter
-    layers: { pos: V(-58, 7, 72), look: V(4, 24, -12) },
-    letter: { pos: V(44, 5, 64), look: V(-6, 20, -12) },
+    hub: { pos: V(-85 - back * 0.4, 2.4, 128.5 + back * 0.8), look: a < 1 ? V(0, 18, 4) : V(-14, 18, 0) },
+    gate: { pos: V(-40, 9, 96), look: V(0, 24, -12) },
   };
-  bay.foreground.place(layout.hub.pos, a, camera.fov);
 }
 let lastW = 0;
 function onResize() {
@@ -155,7 +156,7 @@ const dots = $('dots');
 chapters.forEach((c, i) => {
   const b = document.createElement('button');
   b.setAttribute('aria-label', c.dataset.label);
-  b.addEventListener('click', () => scrollTo({ top: c.offsetTop + (i === 1 ? innerHeight * 0.3 : 0), behavior: 'smooth' }));
+  b.addEventListener('click', () => scrollTo({ top: c.offsetTop, behavior: 'smooth' }));
   dots.append(b);
 });
 function chapterProgress(c) {
@@ -183,13 +184,6 @@ function start() {
   setTimeout(() => document.body.classList.add('begun'), 2600);
 }
 $('replayBtn').addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
-$('styleBtn').textContent = PIXEL ? 'Switch to realistic' : 'Switch to pixel art';
-$('styleBtn').addEventListener('click', () => {
-  const q = new URLSearchParams(location.search);
-  if (PIXEL) q.delete('style'); else q.set('style', 'pixel');
-  q.set('skip', '1');
-  location.search = q.toString();
-});
 
 const tilt = { x: 0, y: 0, tx: 0, ty: 0 };
 addEventListener('deviceorientation', e => {
@@ -207,11 +201,10 @@ $('story').addEventListener('click', e => {
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
   const ch = chapters[activeChapter()].id;
-  if (ch === 'ch-mem' && memories) {
-    for (const h of ray.intersectObjects(memories.frames, false)) {
-      const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
-      if (n.dot(ray.ray.direction) < 0) { openLightbox(h.object.userData.yearIndex, h.object.userData.photoIndex); return; }
-    }
+  // tap the water: send up your own lantern
+  const hitW = new THREE.Vector3();
+  if (ray.ray.intersectPlane(new THREE.Plane(V(0, 1, 0), 0), hitW) && hitW.distanceTo(camera.position) < 260 && (ch === 'ch-lanterns' || ray.ray.direction.y < -0.05)) {
+    if (ch !== 'ch-finale' || ray.ray.direction.y < -0.02) { lanterns.releaseAt(hitW); return; }
   }
   if (ch === 'ch-finale') {
     const hit = new THREE.Vector3();
@@ -303,35 +296,33 @@ function updateLetter(p) {
 const catmull = pts => new THREE.CatmullRomCurve3(pts, false, 'centripetal');
 const bez = (a, c, b, t) => a.clone().multiplyScalar((1 - t) * (1 - t)).addScaledVector(c, 2 * (1 - t) * t).addScaledVector(b, t * t);
 let routes = null;
+// Every stop is framed after a real photo of the bay.
 function buildRoutes() {
   const h = layout.hub;
-  const D = () => (camera.aspect < 1 ? 21 : 23);
-  const helixPose = s => {
-    const ang = s * Math.PI * 2, y = HELIX.baseY + s * HELIX.perYear;
-    return { pos: V(HELIX.x + Math.sin(ang) * D(), y + 2.4, HELIX.z + Math.cos(ang) * D()), look: V(HELIX.x, y + 0.5, HELIX.z) };
-  };
-  // 1. from the Esplanade railing, low across the water, past the ArtScience lotus, to the foot of the spiral
-  const introPos = catmull([h.pos.clone(), V(-14, 4.5, 118), V(-46, 5, 52), V(-30, 6.5, 40), helixPose(0).pos]);
-  const introLook = catmull([h.look.clone(), V(-24, 16, -12), V(-44, 7, 3), V(-10, 8, 12), helixPose(0).look]);
-  // 3. walking the SkyPark deck, looking over the financial district and out to sea
-  const deckPos = catmull([V(36, 44.4, -7), V(18, 44.6, -6.5), V(-2, 44.4, -7), V(-22, 44.6, -8)]);
-  const deckLook = catmull([V(150, 26, -40), V(140, 22, -70), V(110, 18, -110), V(60, 16, -150)]);
-  // 4. down behind MBS, drifting between the Supertrees
-  // drifting along the back of the grove: Supertrees in front, Marina Bay Sands glowing behind them
-  const arc = [V(-6, 3.4, -104), V(4, 3.8, -109), V(14, 3.6, -111), V(24, 3.9, -109), V(34, 3.5, -103)];
-  const arcLook = [V(-2, 22, -12), V(2, 24, -12), V(6, 25, -12), V(10, 24, -12), V(14, 22, -12)];
-  const grovePos = catmull(arc), groveLook = catmull(arcLook);
-  // 5. up and out for the aerial view of the whole bay
-  // over the SkyPark, then down to the water in front of the bay for the fireworks
-  const restPos = h.pos.clone().add(V(4, 0.6, -34)), restLook = h.look.clone().add(V(4, 5, 0));
-  const finPos = catmull([grovePos.getPoint(1), V(20, 20, -114), V(-42, 22, -68), V(-52, 16, -8), V(-28, 10, 56), restPos.clone().add(V(-8, 2, 20)), restPos]);
-  const finLook = catmull([groveLook.getPoint(1), V(6, 26, -12), V(0, 24, -12), V(0, 22, -12), V(2, 22, -12), restLook, restLook]);
+  const path = (pts) => catmull(pts.map(p => V(...p)));
+  // 1. Merlion Park (the title), then out across the water to the front of Marina Bay Sands
+  const introPos = catmull([h.pos.clone(), h.pos.clone().add(V(1.5, 0.8, -1.5)), V(-70, 6, 100), V(-50, 5, 72), V(-30, 3.6, 54)]);
+  const introLook = catmull([h.look.clone(), h.look.clone(), V(-8, 20, -12), V(0, 22, -12), V(-2, 22, -12)]);
+  // 2. lanterns: rising with them from the water, up the face of the towers, to the SkyPark's bow
+  const lanPos = path([[-30, 3.6, 54], [-31, 9, 46], [-36, 20, 34], [-44, 33, 22], [-52, 46, 10], [-54, 52, 2]]);
+  const lanLook = path([[-2, 22, -12], [-6, 26, -12], [-14, 32, -12], [-22, 38, -12], [-29, 41, -12], [-31, 42, -11.6]]);
+  // 3. the messages: over the bow, then along the SkyPark's west edge, looking out over the lanterns to the city
+  const deckPos = path([[-54, 52, 2], [-50, 54, 6], [-40, 52, 10], [-28, 50, 12], [-14, 48, 12]]);
+  const deckLook = path([[-31, 42, -11.6], [-30, 38, 40], [-20, 31, 90], [-10, 27, 140], [4, 24, 180]]);
+  // 4. the letter: in the Supertree Grove, looking up through the trees at the towers
+  const grovePos = path([[23, 2.3, -103], [18, 2.2, -100], [13, 2.2, -98], [8, 2.4, -99]]);
+  const groveLook = path([[4, 29, -12], [0, 30, -12], [-2, 30, -12], [-6, 29, -12]]);
+  // 5. the finale: up over the Gardens and MBS, the aerial over the bay from above Clifford Pier,
+  //    down onto the water facing the Merlion and the CBD skyline, then home to Merlion Park for the fireworks
+  const restPos = h.pos.clone(), restLook = h.look.clone().add(V(0, 4, 0));
+  const finPos = catmull([grovePos.getPoint(1), V(30, 70, -50), V(-16, 78, 60), V(-20, 60, 150), V(-60, 26, 116), V(-94, 4, 100), V(-96, 3.5, 116), restPos.clone().add(V(-1, 0.6, 2)), restPos]);
+  const finLook = catmull([groveLook.getPoint(1), V(0, 30, -12), V(4, 14, -24), V(5, 16, -25), V(-30, 18, 160), V(-29, 18, 200), V(-40, 16, 40), restLook, restLook]);
   routes = [
-    { fn: p => ({ pos: introPos.getPoint(p), look: introLook.getPoint(p) }) },
-    { fn: p => { memS = p * (manifest.years.length - 0.05); return helixPose(memS); } },
-    { fn: p => ({ pos: deckPos.getPoint(p), look: deckLook.getPoint(p) }), ctrl: V(40, 70, 20), tin: 0.12 },
-    { fn: p => ({ pos: grovePos.getPoint(p), look: groveLook.getPoint(p) }), ctrl: V(-34, 52, -40), tin: 0.1 },
-    { fn: p => { const q = smooth(0, 0.7, p); return { pos: finPos.getPoint(q), look: finLook.getPoint(q) }; } },
+    { fn: p => { const q = smooth(0.12, 1, p); return { pos: introPos.getPoint(q), look: introLook.getPoint(q) }; } },
+    { fn: p => ({ pos: lanPos.getPoint(p), look: lanLook.getPoint(p) }) },
+    { fn: p => ({ pos: deckPos.getPoint(p), look: deckLook.getPoint(p) }) },
+    { fn: p => ({ pos: grovePos.getPoint(p), look: groveLook.getPoint(p) }), ctrl: V(10, 80, -40), tin: 0.14 },
+    { fn: p => { const q = smooth(0, 0.75, p); return { pos: finPos.getPoint(q), look: finLook.getPoint(q) }; } },
   ];
 }
 function routePose(i, p) {
@@ -345,7 +336,7 @@ function routePose(i, p) {
 }
 
 // ---------- frame loop ----------
-let memS = 0, shownYear = -1;
+let lastCh = '', lanternsWarm = false;
 let lastNow = performance.now(), elapsed = 0, frameTimes = [], lastCheck = 0, nextFw = 0, finaleShown = false;
 function frame() {
   const now = performance.now(); const dt = Math.min((now - lastNow) / 1000, 0.05); lastNow = now; elapsed += dt;
@@ -367,13 +358,15 @@ function frame() {
     document.body.classList.toggle('scrolled', scrollY > 30);
     // the greeting fades as the flight begins
     $('ch-intro').querySelector('.title').style.opacity = id === 'ch-intro' ? String(1 - smooth(0.1, 0.24, p)) : '0';
-    if (id === 'ch-mem' && memories) {
-      const yi = Math.min(manifest.years.length - 1, Math.floor(memS + 0.2));
-      if (yi !== shownYear) { shownYear = yi; $('memYear').textContent = manifest.years[yi].year; $('memTitle').textContent = manifest.years[yi].title || ''; }
+    // lanterns: a few drift up all the time; the lantern chapter fills the bay, and the finale lets them all go
+    if (id !== lastCh) {
+      if (id === 'ch-lanterns' && !lanternsWarm) { lanternsWarm = true; lanterns.burst(90, 70); }
+      if (id === 'ch-finale') lanterns.burst(140);
+      lastCh = id;
     }
+    lanterns.setRate(id === 'ch-lanterns' ? 2.2 : id === 'ch-layers' ? 1.2 : id === 'ch-finale' ? 1.5 : id === 'ch-intro' && p > 0.6 ? 0.8 : 0.35);
     if (id === 'ch-layers') updateLayers(clamp01((p - 0.12) / 0.88));
     if (id === 'ch-letter') updateLetter(clamp01((p - 0.1) / 0.9));
-    if (memories) memories.group.visible = ai === 1 || (ai === 0 && p > 0.6) || (ai === 2 && p < 0.15);
     if (id === 'ch-finale') {
       if (!finaleShown) { finaleShown = true; nextFw = 0.8; }
       nextFw -= dt;
@@ -385,6 +378,7 @@ function frame() {
     }
     if (id !== 'ch-finale') finaleShown = false;
     tPos.copy(pose.pos); tLook.copy(pose.look);
+    if (CAM) { tPos.set(CAM[0], CAM[1], CAM[2]); tLook.set(CAM[3], CAM[4], CAM[5]); }
     tPos.x += tilt.x * 5; tLook.x += tilt.x * 8; tLook.y += tilt.y * 4;
     follow = QS.has('snap') ? 60 : since < 4 ? 0.9 + since * 0.4 : 2.6;   // a slow glide in after "Open", then follows the scroll smoothly
   }
@@ -394,7 +388,7 @@ function frame() {
 
   bay.update(t, dt);
   fw.update(dt, renderer.getPixelRatio());
-  if (memories && memories.group.visible) memories.update(t, memS);
+  lanterns.update(t, dt, camera, renderer);
 
   grade.uniforms.time.value = t; grade.uniforms.aspect.value = camera.aspect;
   if (useBloom) composer.render(); else renderer.render(scene, camera);
@@ -411,6 +405,7 @@ function frame() {
 }
 
 Promise.all([fontsReady, manifestReady]).then(() => {
+  lanterns.burst(24, 140);   // a few already drifting high over the bay
   renderer.setAnimationLoop(frame);
   const btn = $('openBtn');
   btn.disabled = false; btn.textContent = 'Open';

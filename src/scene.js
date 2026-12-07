@@ -5,11 +5,15 @@ import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createShore, createForeground } from './shore.js';
 import { loadModels } from './models.js';
+import { makeMBS as buildMBS } from './mbs.js';
+import { makeCity } from './city.js';
+import { makeMerlionPark } from './merlion.js';
 
 // deterministic randomness, so the skyline is the same on every visit
 let S = 20261207;
 const rnd = () => ((S = (S * 16807) % 2147483647) / 2147483647);
 const R = (a, b) => a + rnd() * (b - a);
+const V3 = (x, z) => new THREE.Vector3(x, 0, z);
 
 // ─────────────────────────────── textures ───────────────────────────────
 // Window lights for an emissive map: black = dark glass, colour = lit room.
@@ -68,7 +72,7 @@ function makeSky() {
         vec3 d = normalize(vDir);
         float y = d.y;
         // base sky: deep slate overhead, warm sodium haze near the horizon
-        vec3 zen = vec3(0.010,0.013,0.026), mid = vec3(0.030,0.034,0.058), low = vec3(0.105,0.085,0.090), hor = vec3(0.30,0.19,0.13);
+        vec3 zen = vec3(0.004,0.009,0.032), mid = vec3(0.012,0.030,0.090), low = vec3(0.040,0.070,0.170), hor = vec3(0.20,0.13,0.22);
         vec3 c = mix(hor, low, smoothstep(-0.01, 0.05, y));
         c = mix(c, mid, smoothstep(0.04, 0.22, y));
         c = mix(c, zen, smoothstep(0.2, 0.75, y));
@@ -78,7 +82,7 @@ function makeSky() {
         float cl = fbm(uv * 0.9 + vec2(time*0.006, time*0.0035));
         float cov = smoothstep(0.42, 0.78, cl) * smoothstep(0.0, 0.09, y);
         float under = smoothstep(0.55, 0.3, y);                       // lower clouds catch more city light
-        vec3 cloud = mix(vec3(0.045,0.045,0.06), vec3(0.24,0.16,0.13), under * 0.9);
+        vec3 cloud = mix(vec3(0.030,0.040,0.095), vec3(0.20,0.13,0.26), under * 0.9);
         cloud *= 0.75 + 0.5*fbm(uv*2.3 - time*0.01);
         c = mix(c, cloud, cov * 0.92);
         // moon behind thin cloud: soft halo, disc dimmed by cover
@@ -395,7 +399,7 @@ export function createBay(renderer, { pixel = false } = {}) {
   // pixel art: windows ~2.6x bigger so each room lands on a whole art pixel
   const WS = pixel ? 2.6 : 1;
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2('#16141a', 0.0021);
+  scene.fog = new THREE.FogExp2('#141a33', 0.0021);
   scene.add(new THREE.HemisphereLight('#3d4766', '#2b2018', 0.55));
   const moon = new THREE.DirectionalLight('#a7b5d6', 0.25); moon.position.copy(MOON_DIR).multiplyScalar(100); scene.add(moon);
   const cityFill = new THREE.DirectionalLight('#ffb37a', 0.22); cityFill.position.set(0.2, 0.35, 1); scene.add(cityFill);
@@ -408,10 +412,10 @@ export function createBay(renderer, { pixel = false } = {}) {
   pmrem.dispose();
 
   const water = makeWater(renderer); scene.add(water);
-  const mbs = makeMBS(); scene.add(mbs);
+  const mbs = buildMBS({ WS }); scene.add(mbs);
   const lotus = makeLotus(); lotus.position.set(-44, 0, 3); lotus.rotation.y = 0.35; scene.add(lotus);
   const flyer = makeFlyer(); flyer.position.set(-112, 0, -30); flyer.rotation.y = 0.7; scene.add(flyer);
-  const durians = makeDurians(); durians.position.set(-150, 0, 60); durians.rotation.y = 0.4; scene.add(durians);
+  const durians = makeDurians(); durians.position.set(-141, 0, 96); durians.rotation.y = 0.4; scene.add(durians);
 
   // Gardens by the Bay, behind MBS
   const trees = [];
@@ -422,41 +426,30 @@ export function createBay(renderer, { pixel = false } = {}) {
   for (let i = 0; i < 260; i++) { const a = R(0, Math.PI * 2), r = R(4, 40); gl.push(14 + Math.cos(a) * r, 0.95, -86 + Math.sin(a) * r * 0.9); }
   const glg = new THREE.BufferGeometry(); glg.setAttribute('position', new THREE.Float32BufferAttribute(gl, 3));
   scene.add(new THREE.Points(glg, new THREE.PointsMaterial({ color: '#ffd6a0', size: 0.22 })));
+  // the OCBC Skyway: a yellow walkway curving between the Supertrees, 22 m up
+  {
+    const arc = new THREE.CatmullRomCurve3([V3(2, -84), V3(6, -92), V3(13, -96), V3(20, -94), V3(25, -88), V3(24, -80), V3(18, -76)].map(v => v.setY(4.5)));
+    const pts = arc.getSpacedPoints(80), rail = [], deck = [];
+    for (let i = 0; i < pts.length; i++) {
+      const t = arc.getTangentAt(i / (pts.length - 1)), n = new THREE.Vector3(-t.z, 0, t.x).multiplyScalar(0.28);
+      const a = pts[i].clone().add(n), b = pts[i].clone().sub(n);
+      deck.push(a, b);
+      if (i % 2 === 0) rail.push(a.x, a.y, a.z, a.x, a.y + 0.35, a.z, b.x, b.y, b.z, b.x, b.y + 0.35, b.z);
+    }
+    const idx = []; for (let i = 0; i < pts.length - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    const dg = new THREE.BufferGeometry().setFromPoints(deck); dg.setIndex(idx);
+    scene.add(new THREE.Mesh(dg, new THREE.MeshBasicMaterial({ color: '#b8813f', side: THREE.DoubleSide })));
+    const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rail, 3));
+    scene.add(new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: '#f6c46c' })));
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map(p => p.clone().setY(4.85))), new THREE.LineBasicMaterial({ color: '#ffcc4d' })));
+  }
   const d1 = makeDome(11, 5, 7); d1.position.set(46, 0, -82); scene.add(d1);
   const d2 = makeDome(9, 5.5, 6); d2.position.set(62, 0, -92); scene.add(d2);
 
-  // skylines
-  const office = facade({ cols: 28, rows: 80, lit: 0.42, warm: 0.2, full: 0.22, dark: 0.2, fx: 0.9, fy: 0.55 });
-  const offTW = 28 * 0.62 * WS, offTH = 80 * 0.8 * WS;   // ~3 m bays, 4 m floors
-  office.repeat.set(1, 1);
-  const right = [];
-  // Marina Bay Financial Centre and The Sail, just right of MBS
-  right.push({ x: 56, z: -30, tiers: [[9, 9, 38], [7, 7, 9]], crown: true });
-  right.push({ x: 67, z: -40, tiers: [[10, 9, 41], [7.5, 7, 8]], crown: true });
-  right.push({ x: 78, z: -34, tiers: [[9, 8, 33], [6.5, 6, 7]], crown: true });
-  right.push({ x: 50, z: -50, tiers: [[6, 6, 48]], crown: true });
-  right.push({ x: 59, z: -58, tiers: [[6.5, 6.5, 50]], crown: true });
-  // Marina One, lower and wider
-  for (let i = 0; i < 4; i++) right.push({ x: 92 + i * 7, z: -18 - (i % 2) * 8, tiers: [[6, 8, 27 + (i % 2) * 3]] });
-  // the CBD behind
-  for (let i = 0; i < 30; i++) {
-    const h = R(18, 58) * (rnd() < 0.3 ? 1.1 : 1);
-    right.push({ x: R(70, 190), z: R(-75, -160), tiers: rnd() < 0.4 ? [[R(6, 10), R(6, 10), h * 0.75], [R(4, 7), R(4, 7), h * 0.25]] : [[R(5, 10), R(5, 10), h]], crown: rnd() < 0.3 });
-  }
-  const office2 = facade({ cols: 28, rows: 80, lit: 0.18, warm: 0.15, full: 0.08, dark: 0.45, fx: 0.9, fy: 0.55 });
-  const office3 = facade({ cols: 40, rows: 80, lit: 0.6, warm: 0.35, full: 0.35, dark: 0.08, fx: 0.95, fy: 0.4, bands: 4 });
-  const groups = [[], [], []];
-  right.forEach((t, i) => groups[i < 5 ? 2 - (i % 2) : Math.floor(rnd() * 3)].push(t));
-  const rightG = makeDistrict(groups[0], glassMat(office, { intensity: 0.8 }), offTW, offTH); scene.add(rightG);
-  const rightG2 = makeDistrict(groups[1], glassMat(office2, { intensity: 0.9, color: '#0b1018', rough: 0.12 }), offTW, offTH); scene.add(rightG2);
-  const rightG3 = makeDistrict(groups[2], glassMat(office3, { intensity: 0.75, color: '#121a26' }), 40 * 0.5 * WS, offTH); scene.add(rightG3);
-
-  const homes = facade({ cols: 20, rows: 60, lit: 0.36, warm: 0.85, full: 0.06, dark: 0.15, fx: 0.7, fy: 0.5 });
-  const left = [];
-  // Marina Centre hotels and Kallang to the left, mid-rise
-  for (let i = 0; i < 26; i++) left.push({ x: R(-210, -70), z: R(-60, -150), tiers: [[R(6, 12), R(6, 12), R(10, 32)]], crown: rnd() < 0.15 });
-  for (let i = 0; i < 12; i++) left.push({ x: R(-230, -130), z: R(10, 60), tiers: [[R(8, 14), R(8, 14), R(4, 14)]] });
-  const leftG = makeDistrict(left, glassMat(homes, { color: '#121620', intensity: 0.75, rough: 0.35, metal: 0.6 }), 20 * 0.7 * WS, 60 * 0.6 * WS); scene.add(leftG);
+  // skylines and the Merlion's waterfront
+  const city = makeCity({ WS }); scene.add(city);
+  const park = makeMerlionPark({ WS }); scene.add(park);
+  const anims = [...mbs.userData.anim, ...city.userData.anim, ...park.userData.anim];
 
   // ships at anchor in the Singapore Strait, far behind the Gardens
   const sh = [], shc = [];
@@ -481,8 +474,6 @@ export function createBay(renderer, { pixel = false } = {}) {
   let canopyMat = null;
   loadModels(scene, {
     windowScale: WS,
-    mbsFacade: mbs.userData.facade,
-    onMBS: pivot => { mbs.userData.towers.visible = false; pivot.scale.y *= 1.15; mbs.add(pivot); },   // roofs at ~39 units, right under the SkyPark
     onLotus: holder => { lotus.visible = false; holder.position.copy(lotus.position); holder.rotation.y = lotus.rotation.y + Math.PI; scene.add(holder); },
     onTrees: (holder, mats) => { trees.forEach(t => (t.visible = false)); holder.position.set(14, 0.75, -86); holder.rotation.y = 0.2; scene.add(holder); canopyMat = mats.canopy; },
   });
@@ -493,11 +484,14 @@ export function createBay(renderer, { pixel = false } = {}) {
     setLasers(v) { laserLevel = v; },
     update(t, dt) {
       sky.material.uniforms.time.value = t;
+      for (const m of anims) if (m.userData.time) m.userData.time.value = t;
+      park.userData.update(t);
       water.material.uniforms.time.value = t;
       flyer.userData.wheel.rotation.z = t * 0.02;
       trees.forEach((tr, i) => tr.userData.mat.color.setHSL((tr.userData.hue + Math.sin(t * 0.06 + i) * 0.04 + 1) % 1, 0.55, 0.5 + 0.06 * Math.sin(t * 0.5 + i * 1.7)));
       const blink = Math.sin(t * 2.4) > 0.55 ? 1 : 0.08;
-      rightG.userData.red.material.opacity = blink; rightG2.userData.red.material.opacity = blink; rightG3.userData.red.material.opacity = blink; leftG.userData.red.material.opacity = blink; mbs.userData.av.material.opacity = blink;
+      for (const r of city.userData.red) r.material.opacity = blink;
+      mbs.userData.av.material.opacity = blink;
       ships.material.opacity = 0.75 + 0.1 * Math.sin(t * 1.3);
       shore.update(t, dt); fg.update(t);
       if (canopyMat) canopyMat.emissive.setHSL((0.82 + Math.sin(t * 0.05) * 0.05 + 1) % 1, 0.7, 0.55);

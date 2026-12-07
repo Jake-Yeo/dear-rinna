@@ -37,25 +37,10 @@ const MBS_TOWERS = [[167, -132.5], [224, -223.5], [261, -326.5]];
 export async function loadModels(scene, { mbsFacade, onMBS, onLotus, onTrees, windowScale = 1 } = {}) {
   const jobs = [];
 
-  // ── Marina Bay Sands towers (the SkyPark is drawn separately, on top)
-  jobs.push(load('models/mbs-towers.glb').then(m => {
-    const [a, , c] = MBS_TOWERS;
-    const mid = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2];
-    const angle = Math.atan2(-(c[1] - a[1]), c[0] - a[0]);     // turn the row of towers to run left → right
-    const pivot = new THREE.Group();
-    m.position.set(-mid[0], 0, -mid[1]);
-    pivot.add(m);
-    pivot.rotation.y = -angle;
-    pivot.scale.setScalar(0.2);                                 // metres → scene units
-    const mat = windowMaterial(mbsFacade, { cellW: 30 * 0.34 * windowScale, cellH: 110 * 0.64 * windowScale, intensity: 1.15 });
-    m.traverse(o => { if (o.isMesh) o.material = mat; });
-    onMBS && onMBS(pivot);
-  }).catch(e => console.warn('MBS model', e)));
-
   // ── ArtScience Museum
   jobs.push(load('models/artscience.glb').then(m => {
     const box = new THREE.Box3().setFromObject(m), c = box.getCenter(new THREE.Vector3());
-    const white = new THREE.MeshStandardMaterial({ color: '#d6d2ca', roughness: 0.55, metalness: 0.1, emissive: '#3b3128', emissiveIntensity: 0.6, envMapIntensity: 0.8, side: THREE.DoubleSide });
+    const white = new THREE.MeshLambertMaterial({ color: '#f0ece4', emissive: '#857e74', side: THREE.DoubleSide });   // floodlit white, as in every night photo
     const glass = new THREE.MeshStandardMaterial({ color: '#202a33', roughness: 0.15, metalness: 0.8, emissive: '#ffd9a8', emissiveIntensity: 0.55, envMapIntensity: 1.2 });
     m.traverse(o => { if (o.isMesh) o.material = /Glass|Metal/i.test(o.material?.name || '') ? glass : white; });
     m.position.set(-c.x, 0, -c.z);   // model y = 0 is ground level; the pool sits below it
@@ -73,19 +58,6 @@ export async function loadModels(scene, { mbsFacade, onMBS, onLotus, onTrees, wi
     const holder = new THREE.Group(); holder.add(m); holder.scale.set(0.3, 0.62, 0.3);
     onTrees && onTrees(holder, { trunk, canopy });
   }).catch(e => console.warn('Supertree model', e)));
-
-  // ── Helix Bridge
-  jobs.push(load('models/helix-bridge.glb').then(m => {
-    m.scale.setScalar(0.2);
-    const box = new THREE.Box3().setFromObject(m), c = box.getCenter(new THREE.Vector3());
-    m.position.set(-c.x, -box.min.y - 2.2, -c.z);
-    const steel = new THREE.MeshStandardMaterial({ color: '#9ba6b6', metalness: 0.9, roughness: 0.32, emissive: '#b9d2ff', emissiveIntensity: 0.32, envMapIntensity: 1.2 });
-    m.traverse(o => { if (o.isMesh) o.material = steel; });
-    const holder = new THREE.Group(); holder.add(m);
-    holder.position.set(-77, 0, 22);
-    holder.rotation.y = Math.atan2(-50, 27);
-    scene.add(holder);
-  }).catch(e => console.warn('Helix model', e)));
 
   return Promise.all(jobs);
 }

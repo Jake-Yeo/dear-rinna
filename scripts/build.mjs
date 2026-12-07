@@ -101,8 +101,8 @@ await build({
   bundle: true, minify: true, format: 'esm', target: ['safari15', 'chrome100'],
   outfile: path.join(DIST, 'app.js'), legalComments: 'none', logLevel: 'warning',
 });
-for (const f of ['index.html', 'style.css', 'compare.html']) await fs.copyFile(path.join(ROOT, f), path.join(DIST, f));
+for (const f of ['index.html', 'style.css']) await fs.copyFile(path.join(ROOT, f), path.join(DIST, f));
 await fs.cp(path.join(ROOT, 'fonts'), path.join(DIST, 'fonts'), { recursive: true });
-if (existsSync(path.join(ROOT, 'models'))) await fs.cp(path.join(ROOT, 'models'), path.join(DIST, 'models'), { recursive: true, filter: s => !s.includes(`${path.sep}raw`) });
+if (existsSync(path.join(ROOT, 'models'))) await fs.cp(path.join(ROOT, 'models'), path.join(DIST, 'models'), { recursive: true, filter: s => !s.includes(`${path.sep}raw`) && !/mbs-towers|helix-bridge/.test(s) });   // MBS is drawn by hand now; the Helix is out for now
 await fs.writeFile(path.join(DIST, '.nojekyll'), '');
 console.log('site built into dist/');
