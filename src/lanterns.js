@@ -95,3 +95,95 @@ export function createLanterns(scene) {
     },
   };
 }
+
+// ── The lantern field: hundreds of lanterns floating on the bay around the camera. They light up
+// one by one as the camera glides in (uLit), then lift off as she scrolls (uRise), so she rises
+// through them up the face of Marina Bay Sands. Scroll back and they settle back onto the water.
+const LANTERN_FRAG = `
+  varying float vAlpha, vFlick, vGlow;
+  void main(){
+    vec2 c = gl_PointCoord; c.y = 1.0 - c.y;
+    float x = abs(c.x - 0.5) * 2.0;
+    float w = mix(0.56, 0.74, smoothstep(0.1, 0.8, c.y));
+    float top = 0.94 - 0.28 * x * x;
+    if (c.y < 0.08 || c.y > top || x > w || vAlpha < 0.01) discard;
+    vec3 lo = vec3(1.0, 0.95, 0.7), mid = vec3(1.0, 0.66, 0.26), hi = vec3(0.86, 0.3, 0.14);
+    vec3 col = mix(lo, mid, smoothstep(0.08, 0.42, c.y));
+    col = mix(col, hi, smoothstep(0.5, 0.95, c.y));
+    col *= 1.0 - 0.4 * smoothstep(0.45, 1.0, x / w);
+    col *= 1.0 - 0.15 * step(0.9, fract(c.y * 5.0));
+    gl_FragColor = vec4(col * vFlick * (0.9 + vGlow), vAlpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`;
+
+function inside(poly, x, z) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i], [xj, zj] = poly[j];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
+
+export function createLanternField(scene, bay, { n = 700, camX = -30, camZ = 68 } = {}) {
+  const pos = [], a = [], b = [];
+  let k = 0, guard = 0;
+  while (k < n && guard++ < n * 20) {
+    // dense around where the camera sits, thinning out across the bay towards Marina Bay Sands
+    // spread out in front of the camera towards Marina Bay Sands, densest close by, a few beside and behind
+    const d = Math.pow(Math.random(), 1.5) * 62 - 6;                  // distance ahead of the camera
+    const z = camZ - 2 - d, x = camX + (Math.random() - 0.5) * 2 * (8 + Math.max(0, d) * 0.75);
+    if (z < 13 || !inside(bay, x, z)) continue;
+    if (Math.hypot(x - camX, z - camZ) < 2.5) continue;                 // none sitting in the lens
+    pos.push(x, 0, z);
+    const lit = Math.min(1, Math.abs(d) / 60) * 0.75 + Math.random() * 0.25;   // the near ones light first
+    a.push(Math.random() * 0.92, 0.7 + Math.random() * 0.6, Math.random() * 6.283, lit);   // release, speed, phase, lit order
+    b.push(0.42 + Math.random() * 0.3);
+    k++;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('aA', new THREE.Float32BufferAttribute(a, 4));
+  geo.setAttribute('aSize', new THREE.Float32BufferAttribute(b, 1));
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uTime: { value: 0 }, uScale: { value: 400 }, uLit: { value: 0 }, uRise: { value: 0 } },
+    vertexShader: `
+      attribute vec4 aA; attribute float aSize;
+      uniform float uTime, uScale, uLit, uRise;
+      varying float vAlpha, vFlick, vGlow;
+      void main(){
+        float lit = smoothstep(aA.w, aA.w + 0.06, uLit);
+        if (lit <= 0.0) { vAlpha = 0.0; vFlick = 0.0; vGlow = 0.0; gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; return; }
+        float up = max(0.0, uRise - aA.x);
+        float h = up * aA.y * 105.0;
+        h = h * smoothstep(0.0, 0.03, up);                                  // ease off the water
+        vec3 p = position;
+        float ph = aA.z;
+        p.y = 0.12 + sin(uTime * 1.3 + ph) * 0.04 + h;                     // bobbing on the water, then rising
+        float sway = smoothstep(0.0, 8.0, h);
+        p.x += sin(uTime * 0.31 + ph + h * 0.05) * 1.1 * sway + h * 0.04;
+        p.z += cos(uTime * 0.27 + ph * 1.7 + h * 0.04) * 1.1 * sway - h * 0.12;   // the breeze carries them towards MBS
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vAlpha = lit * smoothstep(1.2, 4.0, -mv.z) * (1.0 - smoothstep(150.0, 190.0, p.y));
+        vGlow = (1.0 - smoothstep(0.0, 0.25, uLit - aA.w)) * 0.8;          // a little flare as each one is lit
+        vFlick = 0.85 + 0.15 * sin(uTime * 9.0 + ph * 20.0) * sin(uTime * 3.1 + ph * 7.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(aSize * uScale / -mv.z, 0.0, 48.0);
+      }`,
+    fragmentShader: LANTERN_FRAG,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  pts.renderOrder = 5;
+  scene.add(pts);
+  const size = new THREE.Vector2();
+  return {
+    set(lit, rise) { mat.uniforms.uLit.value = lit; mat.uniforms.uRise.value = rise; },
+    update(t, camera, renderer) {
+      mat.uniforms.uTime.value = t;
+      mat.uniforms.uScale.value = renderer.getDrawingBufferSize(size).y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+    },
+  };
+}

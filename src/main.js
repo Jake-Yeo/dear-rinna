@@ -8,7 +8,8 @@ import content from '../content.js';
 import { createBay } from './scene.js';
 import { createFireworks } from './fireworks.js';
 import { sampleManifest } from './memories.js';
-import { createLanterns } from './lanterns.js';
+import { createLanterns, createLanternField } from './lanterns.js';
+import { BAY } from './shore.js';
 
 const $ = id => document.getElementById(id);
 const clean = s => String(s ?? '').replace(/^\s*✏️\s*/u, '');
@@ -39,7 +40,7 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 } catch (e) { $('noGL').hidden = false; $('gate').classList.remove('show'); throw e; }
-const pixelRatio = (w, h) => PIXEL ? Math.min(1, (w < h ? 200 : 380) / w) : Math.min(window.devicePixelRatio || 1, 2);
+const pixelRatio = (w, h) => PIXEL ? Math.min(1, (w < h ? 300 : 560) / w) : Math.min(window.devicePixelRatio || 1, 2);
 const initialSize = size();
 const bufferSize = new THREE.Vector2();
 renderer.setDrawingBufferSize(initialSize.w, initialSize.h, pixelRatio(initialSize.w, initialSize.h));
@@ -51,6 +52,7 @@ const bay = createBay(renderer, { pixel: PIXEL });
 const scene = bay.scene;
 const fw = createFireworks(scene);
 const lanterns = createLanterns(scene);
+const field = createLanternField(scene, BAY);
 
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: PIXEL ? 0 : 4 }));
 // Size the passes in drawing-buffer pixels so resizing allocates each target once.
@@ -170,8 +172,6 @@ let started = false, startT = 0;
 const openButton = $('openBtn');
 document.body.classList.add('locked');
 openButton.addEventListener('click', () => {
-  // iOS can leave the motion permission prompt pending while the story starts.
-  try { window.DeviceOrientationEvent?.requestPermission?.().catch(() => {}); } catch {}
   start();
 });
 function start() {
@@ -183,14 +183,6 @@ function start() {
   setTimeout(() => document.body.classList.add('begun'), 2600);
 }
 $('replayBtn').addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
-
-const tilt = { x: 0, y: 0, tx: 0, ty: 0 };
-addEventListener('deviceorientation', e => {
-  if (e.gamma == null) return;
-  tilt.tx = THREE.MathUtils.clamp(e.gamma / 30, -1, 1);
-  tilt.ty = THREE.MathUtils.clamp((e.beta - 55) / 30, -1, 1);
-});
-addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { tilt.tx = (e.clientX / innerWidth - 0.5) * 1.2; tilt.ty = -(e.clientY / innerHeight - 0.5) * 0.6; } });
 
 // ---------- taps on the bay (the story layer sits on top, so we raycast from its clicks) ----------
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -276,12 +268,12 @@ function updateLayers(p) {
 
 // ---------- the ang bao: scroll opens it, then the letter reads up the screen ----------
 const angbao = $('angbao'), letter = $('letter'), letterInner = $('letterInner');
-function updateLetter(p) {
+function updateLetter(p, appear = 1) {
   const open = smooth(0.04, 0.16, p);           // flap opens
   const lift = smooth(0.16, 0.3, p);            // letter rises out
   const read = clamp01((p - 0.3) / 0.65);       // then the text scrolls past
   angbao.style.setProperty('--open', open.toFixed(3));
-  angbao.style.opacity = String(1 - lift);
+  angbao.style.opacity = String((1 - lift) * appear);
   angbao.style.transform = `translateY(${lift * 40}px) scale(${1 - lift * 0.15})`;
   letter.style.opacity = String(lift);
   letter.style.transform = `translateY(${(1 - lift) * 60}px)`;
@@ -294,47 +286,57 @@ function updateLetter(p) {
 // ended along a curve (through a control point, so it never cuts through a building).
 const catmull = pts => new THREE.CatmullRomCurve3(pts, false, 'centripetal');
 const bez = (a, c, b, t) => a.clone().multiplyScalar((1 - t) * (1 - t)).addScaledVector(c, 2 * (1 - t) * t).addScaledVector(b, t * t);
-// Every stop is framed after a real photo of the bay.
+// A flight along a path at an even speed: the position curve is walked by arc length, and the look
+// curve follows the same control points, so each framing stays paired with its viewpoint.
+function flight(posPts, lookPts) {
+  const P = catmull(posPts.map(p => (p.isVector3 ? p.clone() : V(...p)))), L = catmull(lookPts.map(p => (p.isVector3 ? p.clone() : V(...p))));
+  P.arcLengthDivisions = 600;
+  return q => { const t = P.getUtoTmapping(clamp01(q)); return { pos: P.getPoint(t), look: L.getPoint(t) }; };
+}
+const ease = x => { x = clamp01(x); return x * x * (3 - 2 * x); };
+const easeIO = x => { x = clamp01(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+// Every stop is framed after a real photo of the bay. Each chapter eases out of one view and
+// settles into the next, so nothing lurches; long trips get long stretches of scroll.
+const LOW = [-30, 2.2, 68], LOWLOOK = [-18, 4, -12];
 function buildRoutes() {
   const h = layout.hub;
-  const path = (pts) => catmull(pts.map(p => V(...p)));
-  // 1. Merlion Park (the title), then out across the water to the front of Marina Bay Sands
-  const introPos = catmull([h.pos.clone(), h.pos.clone().add(V(1.5, 0.8, -1.5)), V(-70, 6, 100), V(-50, 5, 72), V(-30, 3.6, 54)]);
-  const introLook = catmull([h.look.clone(), h.look.clone(), V(-8, 20, -12), V(0, 22, -12), V(-2, 22, -12)]);
-  // 2. lanterns: rising with them from the water, up the face of the towers, to the SkyPark's bow
-  const lanPos = path([[-30, 3.6, 54], [-31, 9, 46], [-36, 20, 34], [-44, 33, 22], [-52, 46, 10], [-54, 52, 2]]);
-  const lanLook = path([[-2, 22, -12], [-6, 26, -12], [-14, 32, -12], [-22, 38, -12], [-29, 41, -12], [-31, 42, -11.6]]);
+  // 1. Merlion Park (the title), then a slow glide out over the water into the lantern field
+  const intro = flight([h.pos, h.pos.clone().add(V(1.5, 0.6, -1.5)), [-68, 4.5, 102], [-50, 3, 80], LOW],
+                       [h.look, h.look, [-8, 18, -12], [-10, 12, -12], LOWLOOK]);
+  // 2. lanterns: low on the water among them, then rising as they rise, up the towers to the SkyPark's bow
+  const lanRise = flight([LOW, [-30, 3, 67.5], [-31, 9, 67], [-33, 19, 65], [-36, 31, 61]],
+                         [LOWLOOK, [-18, 7, -12], [-18, 14, -12], [-18, 23, -12], [-20, 31, -12]]);
+  const lanFly = flight([[-36, 31, 61], [-41, 40, 44], [-48, 48, 22], [-54, 52, 2]],
+                        [[-20, 31, -12], [-24, 37, -12], [-29, 41, -12], [-31, 42, -11.6]]);
+  const lan = p => (p < 0.68 ? lanRise(easeIO(p / 0.68)) : lanFly(easeIO((p - 0.68) / 0.32)));
   // 3. the messages: over the bow, then along the SkyPark's west edge, looking out over the lanterns to the city
-  const deckPos = path([[-54, 52, 2], [-50, 54, 6], [-40, 52, 10], [-28, 50, 12], [-14, 48, 12]]);
-  const deckLook = path([[-31, 42, -11.6], [-30, 38, 40], [-20, 31, 90], [-10, 27, 140], [4, 24, 180]]);
-  // 4. the letter: in the Supertree Grove, looking up through the trees at the towers
-  const grovePos = path([[23, 2.3, -103], [18, 2.2, -100], [13, 2.2, -98], [8, 2.4, -99]]);
-  const groveLook = path([[4, 29, -12], [0, 30, -12], [-2, 30, -12], [-6, 29, -12]]);
+  const deck = flight([[-54, 52, 2], [-50, 54, 6], [-40, 52, 10], [-28, 50, 12], [-14, 48, 12]],
+                      [[-31, 42, -11.6], [-30, 38, 40], [-20, 31, 90], [-10, 27, 140], [4, 24, 180]]);
+  // 4. the letter: a long arc high over the towers and down into the Supertree Grove
+  const toGrove = flight([[-14, 48, 12], [-4, 64, 4], [14, 70, -24], [30, 40, -70], [28, 10, -98], [23, 2.3, -103]],
+                         [[4, 24, 180], [0, 30, 60], [0, 24, -12], [2, 22, -12], [4, 26, -12], [4, 29, -12]]);
+  const grove = flight([[23, 2.3, -103], [18, 2.2, -100], [13, 2.2, -98], [8, 2.4, -99]], [[4, 29, -12], [0, 30, -12], [-2, 30, -12], [-6, 29, -12]]);
   // 5. the finale: up over the Gardens and MBS, the aerial over the bay from above Clifford Pier,
   //    down onto the water facing the Merlion and the CBD skyline, then home to Merlion Park for the fireworks
   const restPos = h.pos.clone(), restLook = h.look.clone().add(V(0, 4, 0));
-  const finPos = catmull([grovePos.getPoint(1), V(30, 70, -50), V(-16, 78, 60), V(-20, 60, 150), V(-60, 26, 116), V(-94, 4, 100), V(-96, 3.5, 116), restPos.clone().add(V(-1, 0.6, 2)), restPos]);
-  const finLook = catmull([groveLook.getPoint(1), V(0, 30, -12), V(4, 14, -24), V(5, 16, -25), V(-30, 18, 160), V(-29, 18, 200), V(-40, 16, 40), restLook, restLook]);
+  const fin = flight([[8, 2.4, -99], [24, 30, -84], [30, 70, -50], [-16, 78, 60], [-20, 60, 150], [-60, 26, 116], [-94, 4, 100], [-96, 3.5, 116], restPos.clone().add(V(-1, 0.6, 2)), restPos],
+                     [[-6, 29, -12], [-4, 32, -12], [0, 30, -12], [4, 14, -24], [5, 16, -25], [-30, 18, 160], [-29, 18, 200], [-40, 16, 40], restLook, restLook]);
   routes = [
-    { fn: p => { const q = smooth(0.12, 1, p); return { pos: introPos.getPoint(q), look: introLook.getPoint(q) }; } },
-    { fn: p => ({ pos: lanPos.getPoint(p), look: lanLook.getPoint(p) }) },
-    { fn: p => ({ pos: deckPos.getPoint(p), look: deckLook.getPoint(p) }) },
-    { fn: p => ({ pos: grovePos.getPoint(p), look: groveLook.getPoint(p) }), ctrl: V(10, 80, -40), tin: 0.14 },
-    { fn: p => { const q = smooth(0, 0.75, p); return { pos: finPos.getPoint(q), look: finLook.getPoint(q) }; } },
+    p => intro(easeIO((p - 0.16) / 0.84)),
+    p => lan(p),
+    p => deck(easeIO(p)),
+    p => (p < 0.3 ? toGrove(easeIO(p / 0.3)) : grove(ease((p - 0.3) / 0.7))),
+    p => fin(easeIO(p / 0.82)),
   ];
 }
 function routePose(i, p) {
   if (!routes) buildRoutes();
-  const r = routes[i];
-  if (!r.tin) return r.fn(p);
-  const start = r.fn(0);
-  if (p >= r.tin) return r.fn((p - r.tin) / (1 - r.tin));
-  const prev = routes[i - 1].fn(1), k = smooth(0, r.tin, p);
-  return { pos: bez(prev.pos, r.ctrl, start.pos, k), look: prev.look.clone().lerp(start.look, k) };
+  return routes[i](p);
 }
 
 // ---------- frame loop ----------
 let lastCh = '', lanternsWarm = false;
+const finCap = document.querySelector('#ch-finale .cap.top'), finEnd = document.querySelector('#ch-finale .cap.end');
 let lastNow = performance.now(), elapsed = 0, nextFw = 0, finaleShown = false;
 let ready = false, pageActive = true, contextLost = false, needsEnvironment = false;
 function frame() {
@@ -344,8 +346,6 @@ function frame() {
   }
   const now = performance.now(); const dt = Math.min((now - lastNow) / 1000, 0.05); lastNow = now; elapsed += dt;
   const t = elapsed;
-  tilt.x += (tilt.tx - tilt.x) * Math.min(1, dt * 3);
-  tilt.y += (tilt.ty - tilt.y) * Math.min(1, dt * 3);
 
   let follow = 3;
   if (!started) {
@@ -360,20 +360,25 @@ function frame() {
     const pose = routePose(ai, p);
     document.body.classList.toggle('scrolled', scrollY > 30);
     // the greeting fades as the flight begins
-    $('ch-intro').querySelector('.title').style.opacity = id === 'ch-intro' ? String(1 - smooth(0.1, 0.24, p)) : '0';
+    $('ch-intro').querySelector('.title').style.opacity = id === 'ch-intro' ? String(1 - smooth(0.06, 0.18, p)) : '0';
     // lanterns: a few drift up all the time; the lantern chapter fills the bay, and the finale lets them all go
     if (id !== lastCh) {
-      if (id === 'ch-lanterns' && !lanternsWarm) { lanternsWarm = true; lanterns.burst(90, 70); }
       if (id === 'ch-finale') lanterns.burst(140);
       lastCh = id;
     }
-    lanterns.setRate(id === 'ch-lanterns' ? 2.2 : id === 'ch-layers' ? 1.2 : id === 'ch-finale' ? 1.5 : id === 'ch-intro' && p > 0.6 ? 0.8 : 0.35);
+    lanterns.setRate(id === 'ch-layers' ? 0.5 : id === 'ch-finale' ? 1.2 : 0.15);
+    // the field: lit one by one as we glide in, lifted off the water as she scrolls through the lantern chapter
+    const order = chapters.findIndex(c => c.id === 'ch-lanterns');
+    field.set(ai < order ? smooth(0.3, 0.97, p) : 1, ai < order ? 0 : ai === order ? clamp01((p - 0.05) / 0.9) : 1);
     if (id === 'ch-layers') updateLayers(clamp01((p - 0.12) / 0.88));
-    if (id === 'ch-letter') updateLetter(clamp01((p - 0.1) / 0.9));
+    if (id === 'ch-letter') updateLetter(clamp01((p - 0.32) / 0.68), smooth(0.22, 0.31, p));   // the packet appears once we've landed in the grove
+    // the finale's words wait until we're home at Merlion Park
+    finCap.style.opacity = id === 'ch-finale' ? String(smooth(0.74, 0.84, p)) : '';
+    finEnd.style.opacity = id === 'ch-finale' ? String(smooth(0.8, 0.9, p)) : '';
     if (id === 'ch-finale') {
       if (!finaleShown) { finaleShown = true; nextFw = 0.8; }
       nextFw -= dt;
-      if (nextFw <= 0 && p > 0.25) {
+      if (nextFw <= 0 && p > 0.7) {
         nextFw = 1.1 + Math.random() * 1.6;
         const heart = Math.random() < 0.2;
         fw.launch(V(-10 + (Math.random() - 0.5) * 110, 46 + Math.random() * 30, -14 - Math.random() * 24), heart ? { style: 'heart', palette: fw.palettes[1] } : {});
@@ -382,7 +387,6 @@ function frame() {
     if (id !== 'ch-finale') finaleShown = false;
     tPos.copy(pose.pos); tLook.copy(pose.look);
     if (CAM) { tPos.set(CAM[0], CAM[1], CAM[2]); tLook.set(CAM[3], CAM[4], CAM[5]); }
-    tPos.x += tilt.x * 5; tLook.x += tilt.x * 8; tLook.y += tilt.y * 4;
     follow = QS.has('snap') ? 60 : since < 4 ? 0.9 + since * 0.4 : 2.6;   // a slow glide in after "Open", then follows the scroll smoothly
   }
   const f = 1 - Math.exp(-dt * follow);
@@ -392,6 +396,7 @@ function frame() {
   bay.update(t, dt);
   fw.update(dt, renderer.getPixelRatio());
   lanterns.update(t, dt, camera, renderer);
+  field.update(t, camera, renderer);
 
   grade.uniforms.time.value = t; grade.uniforms.aspect.value = camera.aspect;
   composer.render();

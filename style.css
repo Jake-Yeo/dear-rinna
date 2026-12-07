@@ -50,11 +50,11 @@ html.pixel #bay { image-rendering: pixelated; image-rendering: crisp-edges; }
 /* ---------- the story ---------- */
 #story { position: relative; z-index: 2; }
 .ch { position: relative; }
-#ch-intro { height: 260vh; height: 260svh; }
-#ch-lanterns { height: 560vh; height: 560svh; }
+#ch-intro { height: 380vh; height: 380svh; }
+#ch-lanterns { height: 680vh; height: 680svh; }
 #ch-layers { height: calc(var(--layers, 5) * 80vh + 140vh); height: calc(var(--layers, 5) * 80svh + 140svh); }
-#ch-letter { height: 460vh; height: 460svh; }
-#ch-finale { height: 260vh; height: 260svh; }
+#ch-letter { height: 640vh; height: 640svh; }
+#ch-finale { height: 560vh; height: 560svh; }
 .stick { position: sticky; top: 0; height: 100vh; height: 100svh; pointer-events: none; }
 .stick > * { pointer-events: auto; }
 .cap { position: absolute; left: 0; right: 0; padding: 0 22px; text-align: center; text-shadow: var(--shadow); }

@@ -416,7 +416,7 @@ function removeStandIn(group) {
 
 export function createBay(renderer, { pixel = false } = {}) {
   // pixel art: windows ~2.6x bigger so each room lands on a whole art pixel
-  const WS = pixel ? 2.6 : 1;
+  const WS = pixel ? 2.0 : 1;
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2('#141a33', 0.0021);
   scene.add(new THREE.HemisphereLight('#3d4766', '#2b2018', 0.55));
