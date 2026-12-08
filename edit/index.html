@@ -37,6 +37,17 @@
   .card .text { margin: 0; font: 500 21px/1.4 var(--serif); white-space: pre-wrap; min-height: 1.4em; }
   .card .text:empty::before { content: 'Your words will show up here…'; color: #a08a78; font-style: italic; }
   .note { margin-top: 26px; font-size: 13px; color: var(--soft); }
+  input.f { width: 100%; padding: 12px 16px; border-radius: 12px; border: 1px solid rgba(255, 220, 170, .2); background: rgba(5, 8, 22, .55); color: var(--ink); font: 500 20px/1.3 var(--serif); outline: none; }
+  input.f:focus { border-color: var(--gold); }
+  label.l { display: block; margin: 18px 2px 6px; font-size: 13px; color: var(--soft); }
+  label.l small { opacity: .75; }
+  .paper { padding: 22px 22px 24px; border-radius: 18px; background: #f7efe2; color: #2a1d12; box-shadow: 0 20px 50px -20px rgba(0,0,0,.8); font: 500 20px/1.45 var(--serif); }
+  .paper p { margin: 0 0 .7em; white-space: pre-wrap; }
+  .paper .sig { margin-top: 1em; }
+  .paper .sig em { font-size: 24px; }
+  .clash { margin: 14px 0 0; padding: 14px 16px; border-radius: 14px; background: rgba(216, 52, 58, .18); border: 1px solid rgba(255, 140, 140, .35); font-size: 14px; }
+  .clash .btns { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+  .clash button.ghost { background: transparent; color: var(--ink); border: 1px solid rgba(255, 246, 234, .4); }
   .msg { padding: 18px; border-radius: 14px; background: rgba(5, 8, 22, .6); color: var(--soft); }
 </style>
 </head>
@@ -53,11 +64,27 @@
     <div class="card"><p class="from" id="from"></p><p class="text" id="preview"></p></div>
     <p class="note">You can come back to this link and change your note whenever you like. It's private to you, so please don't share it.</p>
   </div>
+  <div id="letterMode" hidden>
+    <p class="lead">This is the letter inside Mom's ang bao, from all of us. Anyone in the family can open this link and change it. If two of you edit at the same time, you'll be asked which version to keep, so nobody's words get lost.</p>
+    <label class="l" for="lgGreet">Greeting</label><input class="f" id="lgGreet" placeholder="Dear Mom,">
+    <label class="l" for="lgBody">The letter <small>(leave an empty line between paragraphs)</small></label><textarea id="lgBody" maxlength="6000" style="min-height: 300px"></textarea>
+    <label class="l" for="lgOff">Sign-off</label><input class="f" id="lgOff" placeholder="With all our love,">
+    <label class="l" for="lgSig">Signed</label><input class="f" id="lgSig" placeholder="Jake, Jayden, Kaylyn and Ken">
+    <div class="row"><span id="lgStatus">&nbsp;</span><button id="lgSave" disabled>Save</button></div>
+    <div class="clash" id="clash" hidden>
+      Someone else saved a newer version while you were writing.
+      <div class="btns"><button id="useTheirs">Show their version</button><button class="ghost" id="keepMine">Keep mine instead</button></div>
+    </div>
+    <p class="eyebrow preview-label">How she'll read it</p>
+    <div class="paper" id="lgPreview"></div>
+    <p class="note">This link is shared by the family. Please keep it within the family.</p>
+  </div>
   <p class="msg" id="err" hidden></p>
 </main>
 <script>
   // filled in at build time from content.js
   const API = '__NOTES_API__';
+  const DEFAULT_LETTER = __DEFAULT_LETTER__;
   const COLORS = ['#c8183a', '#ef6a24', '#f4bf2a', '#4fae45', '#1d98d2', '#3e57c0', '#8e4cc2', '#ee6fa4', '#f3ecdc'];
   const LAYER_NAMES = ['red', 'orange', 'yellow', 'green', 'blue', 'indigo', 'purple', 'pink', 'white'];
   const key = decodeURIComponent(location.hash.slice(1));
@@ -92,6 +119,7 @@
     let me;
     try { me = await call('GET'); }
     catch (e) { return fail(e.status === 403 || e.status === 401 ? 'This link doesn’t open a note. Check you’ve copied the whole link Jake sent you.' : 'Couldn’t reach the notes service. Check your connection and refresh.'); }
+    if (me.kind === 'letter') return letterMode(me);
     // their layer's colour, from their place in the order
     const i = Math.max(0, me.index || 0);
     document.documentElement.style.setProperty('--c', COLORS[i % COLORS.length]);
@@ -107,6 +135,55 @@
     addEventListener('beforeunload', e => { if (dirty()) { save(); e.preventDefault(); e.returnValue = ''; } });
     document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
   })();
+
+  // ── the family letter ─────────────────────────────────────────────────────
+  function letterMode(cur) {
+    const F = { greeting: $('lgGreet'), body: $('lgBody'), signoff: $('lgOff'), signature: $('lgSig') };
+    let base = cur.updatedAt || null, savedVals = {}, busy = false, paused = false, t = 0, theirs = null;
+    const has = cur.body || cur.greeting;
+    const start = has ? cur : DEFAULT_LETTER;
+    for (const k in F) F[k].value = savedVals[k] = start[k] || '';
+    if (!has) savedVals = {};                       // the starting draft isn't saved until someone changes it
+    $('hello').textContent = 'Hi family';
+    document.title = 'Mom’s ang bao letter';
+    const vals = () => Object.fromEntries(Object.entries(F).map(([k, el]) => [k, el.value]));
+    const changed = () => Object.keys(F).some(k => F[k].value !== (savedVals[k] ?? ''));
+    const st = txt => { $('lgStatus').textContent = txt; };
+    function preview() {
+      const v = vals(), box = $('lgPreview');
+      box.replaceChildren();
+      const add = (text, cls) => { const p = document.createElement('p'); p.textContent = text; if (cls) p.className = cls; box.append(p); return p; };
+      if (v.greeting) add(v.greeting);
+      v.body.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).forEach(x => add(x));
+      const sig = add(v.signoff, 'sig'); sig.append(document.createElement('br')); const em = document.createElement('em'); em.textContent = v.signature; sig.append(em);
+    }
+    async function save(force) {
+      if (busy || (!changed() && !force)) return;
+      busy = true; $('lgSave').disabled = true; st('Saving…');
+      try {
+        const r = await fetch(API + '/me', { method: 'PUT', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...vals(), base: force ? '*' : base }) });
+        const d = await r.json();
+        if (r.status === 409) { theirs = d; paused = true; $('clash').hidden = false; st('Not saved: someone else changed it'); }
+        else if (!r.ok) throw new Error();
+        else { base = d.updatedAt; savedVals = vals(); paused = false; $('clash').hidden = true; st('Saved ' + new Date(d.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })); }
+      } catch (e) { st('Couldn’t save, check your connection and try again'); }
+      busy = false; $('lgSave').disabled = !changed();
+    }
+    const later = () => { clearTimeout(t); if (!paused) t = setTimeout(save, 2500); };
+    for (const el of Object.values(F)) el.addEventListener('input', () => { preview(); $('lgSave').disabled = !changed(); st(paused ? 'Not saved: someone else changed it' : 'Not saved yet'); later(); });
+    $('lgSave').addEventListener('click', () => save(paused));
+    $('useTheirs').addEventListener('click', () => {
+      for (const k in F) F[k].value = savedVals[k] = theirs[k] || '';
+      base = theirs.updatedAt; paused = false; $('clash').hidden = true; preview(); st('Showing the latest saved version');
+    });
+    $('keepMine').addEventListener('click', () => save(true));
+    addEventListener('beforeunload', e => { if (changed()) { save(); e.preventDefault(); e.returnValue = ''; } });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && !paused) save(); });
+    if (cur.updatedAt) st('Last saved ' + new Date(cur.updatedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+    preview();
+    $('lgSave').disabled = !changed();
+    $('letterMode').hidden = false;
+  }
 </script>
 </body>
 </html>

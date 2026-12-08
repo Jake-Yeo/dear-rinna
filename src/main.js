@@ -275,6 +275,17 @@ if (content.notesApi) {
       if (notes.length && !kueh) setLayers(notes);
     })
     .catch(() => {});   // keep the messages from content.js
+  // and the ang bao letter, written together on the family's shared link
+  fetch(content.notesApi.replace(/\/+$/, '') + '/letter', { cache: 'no-store' })
+    .then(r => (r.ok ? r.json() : null))
+    .then(l => {
+      if (!l || !(l.body || '').trim()) return;
+      const set = (k, v) => document.querySelectorAll(`[data-c="letter.${k}"]`).forEach(el => { el.textContent = v; });
+      set('greeting', l.greeting || ''); set('signoff', l.signoff || ''); set('signature', l.signature || '');
+      $('letterBody').replaceChildren(...l.body.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean)
+        .map(x => Object.assign(document.createElement('p'), { textContent: x })));
+    })
+    .catch(() => {});   // keep the letter from content.js
 }
 document.documentElement.style.setProperty('--layers', layers.length);
 // the kueh gets its own small renderer, made only when it's first needed so it can never hold up the opening

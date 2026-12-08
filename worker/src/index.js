@@ -1,7 +1,10 @@
 // A tiny API for the family notes.
 //   GET  /notes  → everyone's notes, in layer order (what the birthday site shows)
+//   GET  /letter → the ang bao letter, written together by the family
 //   GET  /me     → your own note        } with  Authorization: Bearer <the key from your private link>
 //   PUT  /me     → save your own note   }
+// The family link opens the letter instead of a note. Several people share that link, so each save says
+// which version it was editing; if someone else saved in between, it's refused rather than overwritten.
 // A key only ever opens its own person's note. Keys aren't stored anywhere: we keep only their SHA-256.
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -9,7 +12,8 @@ const CORS = {
   'Access-Control-Allow-Headers': 'Authorization, Content-Type',
   'Access-Control-Max-Age': '86400',
 };
-const MAX = 1500;
+const MAX = 1500, LETTER_MAX = 6000;
+const LETTER_FIELDS = { greeting: 120, body: LETTER_MAX, signoff: 120, signature: 200 };
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
@@ -32,10 +36,15 @@ export default {
       return json({ notes });
     }
 
+    if (url.pathname === '/letter' && req.method === 'GET') {
+      return json((await env.NOTES.get('letter', 'json')) || {});
+    }
+
     if (url.pathname === '/me') {
       const key = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
       if (key.length < 20) return json({ error: 'missing key' }, 401);
       const hash = await sha256(key);
+      if (env.LETTER_HASH && hash === env.LETTER_HASH) return letter(req, env);
       const person = people.find(p => p.hash === hash);
       if (!person) return json({ error: 'unknown key' }, 403);
       const kvKey = `note:${person.id}`;
@@ -56,3 +65,17 @@ export default {
     return json({ error: 'not found' }, 404);
   },
 };
+
+async function letter(req, env) {
+  const current = (await env.NOTES.get('letter', 'json')) || {};
+  if (req.method === 'GET') return json({ kind: 'letter', name: 'the family', ...current });
+  if (req.method !== 'PUT') return json({ error: 'not found' }, 404);
+  let body;
+  try { body = await req.json(); } catch { return json({ error: 'bad request' }, 400); }
+  // someone else saved since this person loaded it: send back theirs instead of overwriting
+  if (body.base !== '*' && (current.updatedAt || null) !== (body.base || null)) return json({ error: 'conflict', kind: 'letter', ...current }, 409);
+  const next = { updatedAt: new Date().toISOString() };
+  for (const [k, max] of Object.entries(LETTER_FIELDS)) next[k] = String(body[k] ?? '').replace(/\r\n/g, '\n').slice(0, max);
+  await env.NOTES.put('letter', JSON.stringify(next));
+  return json({ kind: 'letter', name: 'the family', ...next });
+}

@@ -2,12 +2,14 @@
 // PEOPLE lists each person and a fingerprint (SHA-256) of their private link's key. The keys themselves
 // are never stored here, so this file is safe to keep in the public repo.
 // The order of PEOPLE is the order of the layers, top layer first.
+// LETTER_HASH is the fingerprint of the shared family link that edits the ang bao letter.
 {
 	"name": "dear-rinna-notes",
 	"main": "src/index.js",
 	"compatibility_date": "2025-06-01",
 	"workers_dev": true,
 	"vars": {
+		"LETTER_HASH": "802c3192d4e3c62669396ab2374549dd5caf39574af836aef063668a41ad77ee",
 		"PEOPLE": "[{\"id\": \"jayden\", \"name\": \"Jayden\", \"hash\": \"0ffe424989d3180b463fad6cc8a7f6dd07080349715d75d9f3b342f66235ec67\"}, {\"id\": \"ken\", \"name\": \"Ken\", \"hash\": \"fa468c5004acc2e13fe5c2de9cb14f3dd934cf9a309e8806c11134a7a8f24477\"}, {\"id\": \"kaylyn\", \"name\": \"Kaylyn\", \"hash\": \"adb2272f4cd4b2f439e5b1c5c429c8e28867525b7867740ba0a62ad99dda940b\"}, {\"id\": \"jake\", \"name\": \"Jake\", \"hash\": \"a95d5d2caaab90b8261cb7c9a013c16f9529c0c437afc2ef6c49f0b42a53aec1\"}]"
 	},
 	"kv_namespaces": [

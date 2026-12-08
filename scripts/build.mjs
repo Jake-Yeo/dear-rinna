@@ -107,7 +107,12 @@ for (const f of ['index.html', 'style.css']) await fs.copyFile(path.join(ROOT, f
   const { pathToFileURL } = await import('node:url');
   const content = (await import(pathToFileURL(path.join(ROOT, 'content.js')).href)).default;
   await fs.mkdir(path.join(DIST, 'edit'), { recursive: true });
-  const page = (await fs.readFile(path.join(ROOT, 'edit', 'index.html'), 'utf8')).replace('__NOTES_API__', (content.notesApi || '').replace(/\/+$/, ''));
+  const clean = t => String(t || '').replace(/^✏️\s*/, '');
+  const L = content.letter || {};
+  const draft = { greeting: clean(L.greeting), body: (L.paragraphs || []).map(clean).join('\n\n'), signoff: clean(L.signoff), signature: clean(L.signature) };
+  const page = (await fs.readFile(path.join(ROOT, 'edit', 'index.html'), 'utf8'))
+    .replace('__NOTES_API__', (content.notesApi || '').replace(/\/+$/, ''))
+    .replace('__DEFAULT_LETTER__', JSON.stringify(draft).replace(/</g, '\\u003c'));
   await fs.writeFile(path.join(DIST, 'edit', 'index.html'), page);
 }
 // Stamp the page's code and styles with a fingerprint of their contents, so a phone that still has the
