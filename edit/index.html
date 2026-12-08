@@ -87,10 +87,23 @@
   const DEFAULT_LETTER = __DEFAULT_LETTER__;
   const COLORS = ['#c8183a', '#ef6a24', '#f4bf2a', '#4fae45', '#1d98d2', '#3e57c0', '#8e4cc2', '#ee6fa4', '#f3ecdc'];
   const LAYER_NAMES = ['red', 'orange', 'yellow', 'green', 'blue', 'indigo', 'purple', 'pink', 'white'];
-  const key = decodeURIComponent(location.hash.slice(1));
-  // opening a different link in the same tab only changes the part after '#', which doesn't reload the
-  // page on its own, so the old person's page would stay up. Reload so the new link opens its own page.
-  addEventListener('hashchange', () => location.reload());
+  const openedHash = location.hash, key = decodeURIComponent(openedHash.slice(1));
+  // Opening a different link in the same tab only changes the part after '#', which doesn't reload the
+  // page on its own. Phones and chat apps' browsers also bring back the page they already had open
+  // (without even telling it the link changed), so the first person's note would stay up. Whenever the
+  // page is shown, check the link is still the one it opened with; if not, save anything typed and reload.
+  let flush = async () => {}, switching = false;
+  async function followLink() {
+    if (switching || location.hash === openedHash) return;
+    switching = true;
+    try { await flush(); } catch (e) {}
+    location.reload();
+  }
+  addEventListener('hashchange', followLink);
+  addEventListener('pageshow', followLink);
+  addEventListener('focus', followLink);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) followLink(); });
+  setInterval(followLink, 600);
   const $ = id => document.getElementById(id);
   const fail = msg => { $('hello').textContent = 'Hmm.'; $('err').textContent = msg; $('err').hidden = false; $('body').hidden = true; };
   let saved = '', timer = 0, saving = false;
@@ -135,6 +148,7 @@
     $('body').hidden = false;
     $('text').addEventListener('input', () => { $('preview').textContent = $('text').value; $('save').disabled = !dirty(); setStatus('Not saved yet'); schedule(); });
     $('save').addEventListener('click', save);
+    flush = save;
     addEventListener('beforeunload', e => { if (dirty()) { save(); e.preventDefault(); e.returnValue = ''; } });
     document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
   })();
@@ -180,6 +194,7 @@
       base = theirs.updatedAt; paused = false; $('clash').hidden = true; preview(); st('Showing the latest saved version');
     });
     $('keepMine').addEventListener('click', () => save(true));
+    flush = save;
     addEventListener('beforeunload', e => { if (changed()) { save(); e.preventDefault(); e.returnValue = ''; } });
     document.addEventListener('visibilitychange', () => { if (document.hidden && !paused) save(); });
     if (cur.updatedAt) st('Last saved ' + new Date(cur.updatedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
