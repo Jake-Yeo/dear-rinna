@@ -360,12 +360,30 @@ const catmull = pts => new THREE.CatmullRomCurve3(pts, false, 'centripetal');
 const bez = (a, c, b, t) => a.clone().multiplyScalar((1 - t) * (1 - t)).addScaledVector(c, 2 * (1 - t) * t).addScaledVector(b, t * t);
 // A flight along a path at an even speed: the position curve is walked by arc length, and the look
 // curve follows the same control points, so each framing stays paired with its viewpoint.
-function flight(posPts, lookPts) {
+function flight(posPts, lookPts, turnWeight = 0) {
   const P = catmull(posPts.map(p => (p.isVector3 ? p.clone() : V(...p)))), L = catmull(lookPts.map(p => (p.isVector3 ? p.clone() : V(...p))));
   P.arcLengthDivisions = 600;
-  return q => { const t = P.getUtoTmapping(clamp01(q)); return { pos: P.getPoint(t), look: L.getPoint(t) }; };
+  if (!turnWeight) return q => { const t = P.getUtoTmapping(clamp01(q)); return { pos: P.getPoint(t), look: L.getPoint(t) }; };
+  // Pace the flight by how much the view changes, not just distance: turning gets scroll too,
+  // so the camera never whips round while covering little ground.
+  const N = 1200, cum = new Float32Array(N + 1);
+  let prevP = P.getPoint(0), prevD = L.getPoint(0).sub(prevP).normalize();
+  for (let i = 1; i <= N; i++) {
+    const t = i / N, p = P.getPoint(t), d = L.getPoint(t).sub(p).normalize();
+    cum[i] = cum[i - 1] + p.distanceTo(prevP) + turnWeight * THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(d.dot(prevD), -1, 1)));
+    prevP = p; prevD = d;
+  }
+  return q => {
+    const target = clamp01(q) * cum[N];
+    let lo = 0, hi = N;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] < target) lo = m; else hi = m; }
+    const t = (lo + (target - cum[lo]) / Math.max(1e-6, cum[hi] - cum[lo])) / N;
+    return { pos: P.getPoint(t), look: L.getPoint(t) };
+  };
 }
 const ease = x => { x = clamp01(x); return x * x * (3 - 2 * x); };
+// steady speed with a gentle start and finish (for long tours: easeIO would rush the middle)
+const cruise = (x, a = 0.12) => { x = clamp01(x); return (x < a ? x * x / (2 * a) : x > 1 - a ? 1 - a - (1 - x) * (1 - x) / (2 * a) : x - a / 2) / (1 - a); };
 const easeIO = x => { x = clamp01(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
 // Every stop is framed after a real photo of the bay. Each chapter eases out of one view and
 // settles into the next, so nothing lurches; long trips get long stretches of scroll.
@@ -403,34 +421,32 @@ function buildRoutes() {
   const toGrove = flight([[-40, 52, 4], [-20, 64, 4], [14, 70, -24], [30, 40, -70], [28, 10, -98], [23, 2.3, -103]],
                          [[-22, 28, 165], [0, 30, 60], [0, 24, -12], [2, 22, -12], [4, 26, -12], [4, 29, -12]]);
   const grove = flight([[23, 2.3, -103], [18, 2.2, -100], [13, 2.2, -98], [8, 2.4, -99]], [[4, 29, -12], [0, 30, -12], [-2, 30, -12], [-6, 29, -12]]);
-  // 6. the finale: up out of the grove, then one long unbroken orbit around the bay (south past MBS,
-  //    over the water with the lanterns, round past Clifford Pier) that settles home at Merlion Park.
-  //    The camera circles a point in the middle of the bay and keeps its eyes on it, so it only ever
-  //    turns one way, gently, and stays high until it's clear of the buildings on the west shore.
+  // 6. the finale, a last tour of the bay before home: up past the Supertrees' crowns, over the
+  //    SkyPark, down to the ArtScience Museum (the Flyer behind it), round the face of the Flyer,
+  //    along the Esplanade to the durians, and across the river mouth to Merlion Park.
+  //    Each landmark is framed so the next one is already in view, so the camera only ever pans gently.
   const restPos = h.pos.clone(), restLook = h.look.clone().add(V(0, 4, 0));
-  const fin = (() => {
-    const C = V(-40, 16, 60), start = V(8, 2.4, -99), startLook = V(-6, 29, -12);
-    const a0 = Math.atan2(start.z - C.z, start.x - C.x), r0 = Math.hypot(start.x - C.x, start.z - C.z);
-    let a1 = Math.atan2(restPos.z - C.z, restPos.x - C.x);
-    const r1 = Math.hypot(restPos.x - C.x, restPos.z - C.z);
-    while (a1 < a0) a1 += Math.PI * 2;          // round by the south side of the bay
-    const N = 36, P = [], L = [];
-    for (let i = 0; i <= N; i++) {
-      const s = i / N, g = smooth(0.12, 1, s);   // rise out of the trees first, then start circling
-      const a = a0 + (a1 - a0) * g, r = r1 + (r0 - r1) * (1 - g) * (1 - g);
-      const y = 2.4 + 50 * smooth(0, 0.24, s) - 50 * smooth(0.55, 1, s);
-      P.push(V(C.x + Math.cos(a) * r, y, C.z + Math.sin(a) * r));
-      L.push(startLook.clone().lerp(C, smooth(0, 0.3, s)).lerp(restLook, smooth(0.62, 1, s)));
-    }
-    return flight(P, L);
-  })();
+  const fin = flight([
+    [8, 2.4, -99], [9, 7, -99], [8, 13, -97], [-2, 24, -84],            // rising past the Supertrees' crowns
+    [-10, 36, -50], [-6, 58, -22], [-2, 42, 24],                          // up and over the SkyPark
+    [-10, 24, 42], [-26, 13, 28],                                         // down to the ArtScience Museum
+    [-56, 15, 22], [-73, 24, 16], [-102, 26, 29], [-128, 26, 28],         // round the face of the Flyer
+    [-128, 26, 50], [-162, 22, 90], [-158, 14, 116],                      // the Esplanade durians
+    [-118, 12, 128], [-100, 11, 125], [-88, 6, 127], restPos],            // over the trees, home
+  [
+    [-6, 29, -12], [13, 8, -87], [13, 9, -86], [-6, 40, -12],
+    [-8, 44, -12], [-16, 30, 120], [-34, 22, 110],
+    [-44, 10, 3], [-44, 8, 3],
+    [-112, 23, -30], [-112, 22.5, -30], [-112, 22.5, -30], [-112, 22.5, -30],
+    [-60, 12, 70], [-136, 5, 90], [-128, 6, 90],
+    [-50, 18, 40], [-20, 20, 20], restLook, restLook], 3.5);
   routes = [
     p => intro(easeIO((p - 0.16) / 0.84)),
     p => lan(p),
     mem,
     p => deck(easeIO(p)),
     p => (p < 0.3 ? toGrove(easeIO(p / 0.3)) : grove(ease((p - 0.3) / 0.7))),
-    p => fin(easeIO(p / 0.82)),
+    p => fin(cruise(p / 0.88)),
   ];
 }
 function routePose(i, p) {
@@ -479,7 +495,7 @@ function frame() {
       'ch-letter':   { water: 0.1, city: 0.2, insects: 1, music: 0.55 },
       'ch-finale':   { water: 0.7, city: 0.4, insects: 0.2, music: 0.5 },
     }[id] || {});
-    audio.birthday(id === 'ch-finale' && p > 0.72);
+    audio.birthday(id === 'ch-finale' && p > 0.8);
     // the field: lit one by one as we glide in, lifted off the water as she scrolls through the lantern chapter
     const order = chapters.findIndex(c => c.id === 'ch-lanterns');
     field.set(ai < order ? smooth(0.3, 0.97, p) : 1, ai < order ? 0 : ai === order ? clamp01((p - 0.04) / 0.86) : 1, dt);
@@ -505,13 +521,13 @@ function frame() {
     else if (ai < chapters.findIndex(c => c.id === 'ch-letter')) angbao.style.opacity = '0';   // and stays hidden while its section slides into view
     // the finale's words wait until we're home at Merlion Park
     // (hidden, not reset, everywhere else, or they'd flash past as the finale's section slides into view)
-    finCap.style.opacity = id === 'ch-finale' ? String(smooth(0.74, 0.84, p)) : '0';
-    finEnd.style.opacity = id === 'ch-finale' ? String(smooth(0.8, 0.9, p)) : '0';
+    finCap.style.opacity = id === 'ch-finale' ? String(smooth(0.83, 0.9, p)) : '0';
+    finEnd.style.opacity = id === 'ch-finale' ? String(smooth(0.87, 0.95, p)) : '0';
     if (id !== 'ch-memories') $('memCap').style.opacity = '0';
     if (id === 'ch-finale') {
       if (!finaleShown) { finaleShown = true; nextFw = 0.8; }
       nextFw -= dt;
-      if (nextFw <= 0 && p > 0.7) {
+      if (nextFw <= 0 && p > 0.78) {
         nextFw = 1.1 + Math.random() * 1.6;
         const heart = Math.random() < 0.2;
         fw.launch(V(-10 + (Math.random() - 0.5) * 110, 46 + Math.random() * 30, -14 - Math.random() * 24), heart ? { style: 'heart', palette: fw.palettes[1] } : {});
