@@ -159,3 +159,6 @@ body.begun .dots { opacity: 1; }
 html.clean #story, html.clean .dots, html.clean #gate { display: none !important; }
 .nogl { position: fixed; inset: auto 20px 40% 20px; text-align: center; color: var(--soft); z-index: 30; }
 @media (prefers-reduced-motion: reduce) { .layer, .title, .screen, .msg-card { transition-duration: .01s !important; } .scroll-hint span { animation: none; } }
+
+/* captions that wait for the camera to arrive start hidden; the script fades them in */
+#ch-finale .cap.top, #ch-finale .cap.end, #memCap { opacity: 0; }

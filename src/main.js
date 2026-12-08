@@ -462,8 +462,10 @@ function frame() {
     if (id === 'ch-letter') updateLetter(clamp01((p - 0.32) / 0.68), smooth(0.22, 0.31, p));   // the packet appears once we've landed in the grove
     else if (ai < chapters.findIndex(c => c.id === 'ch-letter')) angbao.style.opacity = '0';   // and stays hidden while its section slides into view
     // the finale's words wait until we're home at Merlion Park
-    finCap.style.opacity = id === 'ch-finale' ? String(smooth(0.74, 0.84, p)) : '';
-    finEnd.style.opacity = id === 'ch-finale' ? String(smooth(0.8, 0.9, p)) : '';
+    // (hidden, not reset, everywhere else, or they'd flash past as the finale's section slides into view)
+    finCap.style.opacity = id === 'ch-finale' ? String(smooth(0.74, 0.84, p)) : '0';
+    finEnd.style.opacity = id === 'ch-finale' ? String(smooth(0.8, 0.9, p)) : '0';
+    if (id !== 'ch-memories') $('memCap').style.opacity = '0';
     if (id === 'ch-finale') {
       if (!finaleShown) { finaleShown = true; nextFw = 0.8; }
       nextFw -= dt;
