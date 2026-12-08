@@ -109,7 +109,7 @@ export function createAudio() {
   // ── occasional things across the water ─────────────────────────────────────
   function horn() {
     const t = ctx.currentTime, o = ctx.createOscillator(), o2 = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-    o.type = o2.type = 'sawtooth'; o.frequency.value = 98; o2.frequency.value = 98 * 1.26;
+    o.type = o2.type = 'sawtooth'; o.frequency.value = 103.83; o2.frequency.value = 103.83 * 1.26;   // A-flat and C: in the song's key (D-flat major)
     f.type = 'lowpass'; f.frequency.value = 520;
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + 0.25); g.gain.setValueAtTime(0.05, t + 1.3); g.gain.linearRampToValueAtTime(0, t + 2.1);
     o.connect(f); o2.connect(f); f.connect(g); g.connect(amb); g.connect(verb);
@@ -124,18 +124,18 @@ export function createAudio() {
     const t = ctx.currentTime + delay + Math.min(2, dist * 5 / 343 * 0.6);
     const n = ctx.createBufferSource(); n.buffer = noiseBuffer(1.4);
     const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 6;
-    f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(3200, t + 1.2);
-    const g = ctx.createGain(), v = 0.12 / (1 + dist / 120);
+    f.frequency.setValueAtTime(830.6, t); f.frequency.exponentialRampToValueAtTime(2217.5, t + 1.2);   // A-flat up to D-flat, in the song's key
+    const g = ctx.createGain(), v = 0.07 / (1 + dist / 120);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.15); g.gain.linearRampToValueAtTime(0, t + 1.25);
     n.connect(f); f.connect(g); g.connect(sfx); n.start(t); n.stop(t + 1.4);
   }
   function burst(dist, big = false) {
     if (!ctx || muted) return;
     const t = ctx.currentTime + Math.min(2.4, dist * 5 / 343 * 0.6);
-    const v = (big ? 0.9 : 0.7) / (1 + dist / 140);
+    const v = (big ? 0.55 : 0.42) / (1 + dist / 140);   // sits under the music
     // the thump
     const o = ctx.createOscillator(), og = ctx.createGain();
-    o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.5);
+    o.frequency.setValueAtTime(138.6, t); o.frequency.exponentialRampToValueAtTime(34.65, t + 0.5);   // D-flat down to a low D-flat
     og.gain.setValueAtTime(v, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
     o.connect(og); og.connect(sfx); o.start(t); o.stop(t + 1);
     // the crack, dulled by distance
@@ -158,7 +158,7 @@ export function createAudio() {
     f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(1400, t + 1.2);
     const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.08, t + 0.3); g.gain.linearRampToValueAtTime(0, t + 1.5);
     n.connect(f); f.connect(g); g.connect(sfx); n.start(t); n.stop(t + 1.6);
-    tine(t + 0.05, 84 + [0, 2, 4, 7, 9][Math.random() * 5 | 0], 0.5, sfx);   // and a little chime, like a wish
+    tine(t + 0.05, [85, 87, 89, 92, 94][Math.random() * 5 | 0], 0.32, sfx);   // and a little chime, like a wish: D-flat major pentatonic, in the song's key
   }
 
   const set = (param, v, s = 1.5) => { if (param) param.setTargetAtTime(v, ctx.currentTime, s); };

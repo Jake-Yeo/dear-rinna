@@ -125,7 +125,7 @@ export function createKueh(canvas, { peelable = 5, top = [] } = {}) {
     const la = layers[A], lb = layers[B < 0 ? A : B];
     for (let i = 0; i < NX; i++) for (let k = 0; k < NZ; k++) {
       let p = ia(i, k); home[p * 3] = xs(i); home[p * 3 + 1] = la.y0 + la.h / 2; home[p * 3 + 2] = zs(k); inv[p] = 1;
-      p = ib(i, k); home[p * 3] = xs(i); home[p * 3 + 1] = lb.y0 + lb.h; home[p * 3 + 2] = zs(k); inv[p] = 1;
+      p = ib(i, k); home[p * 3] = xs(i); home[p * 3 + 1] = B < 0 ? la.y0 : lb.y0 + lb.h; home[p * 3 + 2] = zs(k); inv[p] = 1;   // the bottom layer sticks to the leaf instead
     }
     pos.set(home); prev.set(home);
     glueRest = la.h / 2 + GAP;
@@ -141,7 +141,7 @@ export function createKueh(canvas, { peelable = 5, top = [] } = {}) {
       }
     }
     cons = Float32Array.from(tmp); nc = cons.length;
-    glue.fill(B >= 0 ? 1 : 0);
+    glue.fill(1);
   }
 
   // the "fingers": pinch the front corner and pull it up and diagonally across towards the far corner
@@ -192,7 +192,7 @@ export function createKueh(canvas, { peelable = 5, top = [] } = {}) {
         const kb = 1 / (1 + 2.5e-5 / h2);
         for (let p = NA; p < NA * 2; p++) { const q = p * 3; pos[q] += (home[q] + sway * homeY - pos[q]) * kb * 0.5; pos[q + 1] += (home[q + 1] - pos[q + 1]) * kb; pos[q + 2] += (home[q + 2] - pos[q + 2]) * kb * 0.5; }
         // glue: A's middle sits half a layer above B's top; holds, stretches a little, then lets go
-        if (B >= 0) for (let p = 0; p < NA; p++) {
+        for (let p = 0; p < NA; p++) {   // (for the bottom layer, "B" is an invisible surface on the leaf)
           const a3 = p * 3, b3 = (p + NA) * 3;
           // each bit of A is glued to the spot right above its partner on B: it can't slide sideways at all
           const tx = pos[a3] - pos[b3], tn = pos[a3 + 1] - pos[b3 + 1] - glueRest, tz = pos[a3 + 2] - pos[b3 + 2];

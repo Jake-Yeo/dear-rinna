@@ -282,7 +282,7 @@ addEventListener('keydown', e => {
 let layers = (content.layers || []).filter(l => l && l.message).map((l, i) => ({ ...l, color: RAINBOW[i % RAINBOW.length] }));
 function setLayers(list) {
   layers = list;
-  document.documentElement.style.setProperty('--layers', layers.length);
+  document.documentElement.style.setProperty('--layers', layers.length); document.documentElement.style.setProperty('--extra', Math.max(0, 9 - layers.length));
   shownStep = -2;
 }
 // the family's notes, written on their private edit pages, fetched live from the notes service
@@ -307,12 +307,13 @@ if (content.notesApi) {
     })
     .catch(() => {});   // keep the letter from content.js
 }
-document.documentElement.style.setProperty('--layers', layers.length);
+document.documentElement.style.setProperty('--layers', layers.length); document.documentElement.style.setProperty('--extra', Math.max(0, 9 - layers.length));
 // the kueh gets its own small renderer, made only when it's first needed so it can never hold up the opening
 let kueh = null, kuehFailed = false, kuehValue = 0;
+const KUEH_LAYERS = 9, EXTRA_PEEL = 0.45;   // the kueh always has nine layers; the ones without a note take 0.45 of a layer's scroll each
 function getKueh() {
   if (!kueh && !kuehFailed) {
-    try { kueh = createKueh($('kueh'), { peelable: Math.min(9, Math.max(1, layers.length)), top: layers.map(l => l.color) }); sizeKueh(); kueh.set(kuehValue); }
+    try { kueh = createKueh($('kueh'), { peelable: KUEH_LAYERS, top: layers.map(l => l.color) }); sizeKueh(); kueh.set(kuehValue); }
     catch (e) { kuehFailed = true; console.error('kueh', e); }
   }
   return kueh;
@@ -321,9 +322,10 @@ function sizeKueh() { const c = $('kueh'); if (kueh) kueh.resize(c.clientWidth |
 addEventListener('resize', sizeKueh);
 let shownStep = -2;
 function updateLayers(p) {
-  const n = layers.length;
-  const q = Math.max(0, p * (n + 0.5) - 0.15);              // layer k peels while q goes from k to k+1
-  kuehValue = Math.min(q, n);
+  const n = layers.length, extra = Math.max(0, KUEH_LAYERS - n);
+  const q = Math.max(0, p * (n + 0.5 + extra * EXTRA_PEEL) - 0.15);   // layer k peels while q goes from k to k+1
+  // after the last note, the rest of the kueh comes off too (a little quicker), so nothing's left on the leaf
+  kuehValue = q <= n ? q : Math.min(KUEH_LAYERS, n + (q - n) / EXTRA_PEEL);
   if (kueh) kueh.set(kuehValue);
   const step = Math.min(n, Math.floor(q + 0.4));             // its message appears once it's mostly off
   if (step === shownStep) return;

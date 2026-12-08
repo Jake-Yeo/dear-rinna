@@ -56,7 +56,7 @@ html.pixel #bay { image-rendering: pixelated; image-rendering: crisp-edges; }
 #ch-lanterns { height: 680vh; height: 680svh; }
 #ch-memories { height: calc(var(--photos, 20) * 42vh + 140vh); height: calc(var(--photos, 20) * 42svh + 140svh); }
 .mem-hint { opacity: .7; font-size: 12px; }
-#ch-layers { height: calc(var(--layers, 5) * 80vh + 140vh); height: calc(var(--layers, 5) * 80svh + 140svh); }
+#ch-layers { height: calc(var(--layers, 5) * 80vh + var(--extra, 4) * 36vh + 140vh); height: calc(var(--layers, 5) * 80svh + var(--extra, 4) * 36svh + 140svh); }
 #ch-letter { height: 640vh; height: 640svh; }
 #ch-finale { height: 1000vh; height: 1000svh; }
 .stick { position: sticky; top: 0; height: 100vh; height: 100svh; pointer-events: none; }
