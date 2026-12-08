@@ -11,7 +11,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 // top to bottom: the rainbow, ending in the plain coconut-white base
 const COLORS = ['#c8183a', '#ef6a24', '#f4bf2a', '#4fae45', '#1d98d2', '#3e57c0', '#8e4cc2', '#ee6fa4', '#f3ecdc'];
 const L = 2.5, D = 1.35, H = 0.205, GAP = 0.008;
-const NX = 30, NZ = 6;                      // lattice per layer: along the length, across the depth, x2 (bottom/top)
+const NX = 28, NZ = 14;                     // particle grid per layer: along the length, across the depth
 const SUB = 8;                              // physics substeps per frame
 
 export function createKueh(canvas, { peelable = 5 } = {}) {
@@ -48,6 +48,26 @@ export function createKueh(canvas, { peelable = 5 } = {}) {
     m.position.y = -0.005; m.scale.set(0.72, 1, 0.72); root.add(m);
   }
 
+  // jelly: wet, sharp highlights, and light glowing through the thin edges the way it does in sago kueh
+  function jelly(col) {
+    const m = new THREE.MeshPhysicalMaterial({
+      color: col, roughness: 0.16, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, specularIntensity: 1,
+      emissive: col, emissiveIntensity: 0.1, transparent: true,
+    });
+    const glow = col.clone().lerp(new THREE.Color('#ffffff'), 0.25);
+    m.onBeforeCompile = sh => {
+      sh.uniforms.uGlow = { value: glow };
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 uGlow;')
+        .replace('#include <opaque_fragment>', `
+          float fres = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 2.2);
+          outgoingLight += uGlow * fres * 0.55;                 // light coming through the edges
+          outgoingLight = mix(outgoingLight, outgoingLight * vec3(1.06), 0.5);
+          #include <opaque_fragment>`);
+    };
+    return m;
+  }
+
   // ── the layers, bottom (white) up to the red top
   const hs = COLORS.map((_, i) => H * (0.9 + ((i * 7919) % 13) / 13 * 0.2));   // steamed by hand: no two layers quite the same
   let stackY = 0;
@@ -66,11 +86,7 @@ export function createKueh(canvas, { peelable = 5 } = {}) {
       wt[v * 3] = u - Math.floor(u); wt[v * 3 + 1] = k - Math.floor(k); wt[v * 3 + 2] = Math.min(1, Math.max(0, base[v * 3 + 1] / h));
     }
     const col = new THREE.Color(hex);
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: col, roughness: 0.3, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.1,   // wet, glossy, a bit translucent-looking
-      sheen: 0.12, sheenColor: col.clone().lerp(new THREE.Color('#ffffff'), 0.4), sheenRoughness: 0.5,
-      emissive: col, emissiveIntensity: 0.07, transparent: true,
-    });
+    const mat = jelly(col);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.y = ys[i];
     root.add(mesh);
@@ -90,7 +106,7 @@ export function createKueh(canvas, { peelable = 5 } = {}) {
   const dist = (a, b) => Math.hypot(home[b * 3] - home[a * 3], home[b * 3 + 1] - home[a * 3 + 1], home[b * 3 + 2] - home[a * 3 + 2]);
   const link = (a, b, c) => tmp.push(a, b, dist(a, b), c);
   const glue = new Uint8Array(NA);
-  let A = -1, B = -1, glueRest = 0, bendA = 5e-5;
+  let A = -1, B = -1, glueRest = 0, bendA = 1.4e-4;
 
   function setup(active) {
     A = active; B = active + 1 < layers.length ? active + 1 : -1;
@@ -107,36 +123,47 @@ export function createKueh(canvas, { peelable = 5 } = {}) {
         if (i + 1 < NX) link(I(i, k), I(i + 1, k), cs);
         if (k + 1 < NZ) link(I(i, k), I(i, k + 1), cs);
         if (i + 1 < NX && k + 1 < NZ) { link(I(i, k), I(i + 1, k + 1), cs * 10); link(I(i + 1, k), I(i, k + 1), cs * 10); }
-        if (i + 2 < NX) link(I(i, k), I(i + 2, k), cb);          // bending along the length: soft, so it curls
-        if (k + 2 < NZ) link(I(i, k), I(i, k + 2), cb * 0.4);    // and a little across, so it cups
+        if (i + 2 < NX) link(I(i, k), I(i + 2, k), cb);          // bending: soft, so it flops and curls
+        if (k + 2 < NZ) link(I(i, k), I(i, k + 2), cb);
+        if (i + 2 < NX && k + 2 < NZ) { link(I(i, k), I(i + 2, k + 2), cb * 1.5); link(I(i + 2, k), I(i, k + 2), cb * 1.5); }
       }
     }
     cons = Float32Array.from(tmp); nc = cons.length;
     glue.fill(B >= 0 ? 1 : 0);
   }
 
-  // the "fingers": the free end of the top layer, dragged up and back as she scrolls
-  const hd = { x: 0, y: 0 };
+  // the "fingers": pinch the front corner and pull it up and diagonally across towards the far corner
+  const hd = { x: 0, y: 0, z: 0 };
+  const DIAG = Math.hypot(L, D), dX = -L / DIAG, dZ = -D / DIAG;
+  const GRIP = [];
+  for (let i = NX - 3; i < NX; i++) for (let k = NZ - 3; k < NZ; k++) if ((NX - 1 - i) + (NZ - 1 - k) <= 2) GRIP.push([i, k]);   // a fingertip-sized pinch
   function handle(peel, lift) {
     const la = layers[A], e = 1 - (1 - Math.min(1, peel)) ** 2;
-    hd.x = L / 2 - peel * (L * 1.3) - lift * 1.2;
-    hd.y = la.y0 + la.h / 2 + 1.15 * e + lift * lift * 3.4;
+    const s = peel * DIAG * 1.25 + lift * 1.2;
+    hd.x = L / 2 + dX * s; hd.z = D / 2 + dZ * s;
+    hd.y = la.y0 + la.h / 2 + 1.25 * e + 0.25 * Math.sin(peel * Math.PI) + lift * lift * 3.4;
   }
+  let sway = 0, swayV = 0, broke = 0;
 
+  let homeY = 0;
   function step(dt, peel, lift) {
     const h = dt / SUB, h2 = h * h, g = 9.8 * 0.4 * h2;
+    homeY = B >= 0 ? (layers[B].y0 + layers[B].h) / 2 : 0;
     handle(peel, lift);
-    for (let k = 0; k < NZ; k++) inv[ia(NX - 1, k)] = 0;     // the gripped edge is moved by hand
+    for (const [i, k] of GRIP) inv[ia(i, k)] = 0;             // the pinched corner is moved by hand
     for (let s = 0; s < SUB; s++) {
       for (let p = 0; p < NA * 2; p++) {
         if (inv[p] === 0) continue;
         const i3 = p * 3;
-        const vx = (pos[i3] - prev[i3]) * 0.995, vy = (pos[i3 + 1] - prev[i3 + 1]) * 0.995, vz = (pos[i3 + 2] - prev[i3 + 2]) * 0.995;
+        const vx = (pos[i3] - prev[i3]) * 0.9985, vy = (pos[i3 + 1] - prev[i3 + 1]) * 0.9985, vz = (pos[i3 + 2] - prev[i3 + 2]) * 0.9985;   // barely damped: jelly keeps wobbling
         prev[i3] = pos[i3]; prev[i3 + 1] = pos[i3 + 1]; prev[i3 + 2] = pos[i3 + 2];
         pos[i3] += vx; pos[i3 + 1] += vy - (p < NA ? g : 0); pos[i3 + 2] += vz;
       }
       const f = 1 / (SUB - s);
-      for (let k = 0; k < NZ; k++) { const q = ia(NX - 1, k) * 3; pos[q] += (hd.x - pos[q]) * f; pos[q + 1] += (hd.y - pos[q + 1]) * f; pos[q + 2] = zs(k); }
+      for (const [i, k] of GRIP) {
+        const q = ia(i, k) * 3, ox = xs(i) - L / 2, oz = zs(k) - D / 2;
+        pos[q] += (hd.x + ox - pos[q]) * f; pos[q + 1] += (hd.y - pos[q + 1]) * f; pos[q + 2] += (hd.z + oz - pos[q + 2]) * f;
+      }
       for (let it = 0; it < 2; it++) {
         for (let n = 0; n < nc; n += 4) {
           const a = cons[n], b = cons[n + 1], wa = inv[a], wb = inv[b], w = wa + wb;
@@ -150,14 +177,14 @@ export function createKueh(canvas, { peelable = 5 } = {}) {
         }
         // B's surface is held to where it rests by chewy springs (its underside is stuck to the rest of the kueh)
         const kb = 1 / (1 + 5e-5 / h2);
-        for (let p = NA; p < NA * 2; p++) { const q = p * 3; pos[q] += (home[q] - pos[q]) * kb * 0.5; pos[q + 1] += (home[q + 1] - pos[q + 1]) * kb; pos[q + 2] += (home[q + 2] - pos[q + 2]) * kb * 0.5; }
+        for (let p = NA; p < NA * 2; p++) { const q = p * 3; pos[q] += (home[q] + sway * homeY - pos[q]) * kb * 0.5; pos[q + 1] += (home[q + 1] - pos[q + 1]) * kb; pos[q + 2] += (home[q + 2] - pos[q + 2]) * kb * 0.5; }
         // glue: A's middle sits half a layer above B's top; holds, stretches a little, then lets go
         if (B >= 0) for (let p = 0; p < NA; p++) {
           const a3 = p * 3, b3 = (p + NA) * 3;
           const dx = pos[a3] - pos[b3], dy = pos[a3 + 1] - pos[b3 + 1], dz = pos[a3 + 2] - pos[b3 + 2];
           const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
           if (glue[p]) {
-            if (len > glueRest + 0.11 || lift > 0) { glue[p] = 0; continue; }
+            if (len > glueRest + 0.11 || lift > 0) { glue[p] = 0; broke++; continue; }
             const w = inv[p] + 1;
             const lam = -(len - glueRest) / (w + 1e-6 / h2) / (len || 1e-9);
             pos[a3] += dx * lam * inv[p]; pos[a3 + 1] += dy * lam * inv[p]; pos[a3 + 2] += dz * lam * inv[p];
@@ -232,13 +259,18 @@ export function createKueh(canvas, { peelable = 5 } = {}) {
       if (active !== A) setup(active);
       const local = Math.min(1, t - active);
       const peel = Math.min(1, Math.max(0, local / 0.75)), lift = Math.max(0, (local - 0.75) / 0.25);
+      broke = 0;
       step(dt, peel, lift);
+      // the whole kueh wobbles like jelly when bits come unstuck, and settles slowly
+      swayV += (-80 * sway - 1.6 * swayV) * dt + Math.min(40, broke) * 0.0009 * (Math.random() < 0.5 ? -1 : 1);
+      sway += swayV * dt;
+      sway = Math.max(-0.08, Math.min(0.08, sway));
       normals();
       layers.forEach((ly, i) => {
         ly.mesh.visible = i >= active && !(i === A && lift >= 0.999);
         if (i === A) { skin(ly, 0); ly.mesh.material.opacity = 1 - Math.max(0, (lift - 0.5) / 0.5); }
         else if (i === B) skin(ly, 1);
-        else reset(ly);
+        else { reset(ly); ly.mesh.position.x = sway * ly.y0 / 2; ly.mesh.scale.y = 1 + sway * 0.4 * Math.sin(time * 9); }
       });
       root.rotation.y = -0.55 + Math.sin(time * 0.35) * 0.08;
       renderer.render(scene, camera);

@@ -116,7 +116,7 @@ function loadPhotoManifest() {
     .then(m => {
       if (!m?.years?.length) return;
       manifest = m;
-      gallery = createGallery(renderer, manifest, MEM_PATH);
+      try { gallery = createGallery(renderer, manifest, MEM_PATH); } catch (e) { console.error('gallery', e); return; }
       document.documentElement.style.setProperty('--photos', gallery.count);
       $('memSub').textContent = `${m.years[0].year} to ${m.years[m.years.length - 1].year}`;
     })
@@ -261,14 +261,23 @@ addEventListener('keydown', e => {
 const LAYER_COLORS = ['#c8183a', '#ef6a24', '#f4bf2a', '#4fae45', '#1d98d2', '#3e57c0', '#8e4cc2', '#ee6fa4', '#f3ecdc'];   // the kueh's own colours, top down
 const layers = (content.layers || []).filter(l => l && l.message);
 document.documentElement.style.setProperty('--layers', layers.length);
-const kueh = createKueh($('kueh'), { peelable: Math.min(9, Math.max(1, layers.length)) });
-function sizeKueh() { const c = $('kueh'); kueh.resize(c.clientWidth || 300, c.clientHeight || 300); }
-sizeKueh(); addEventListener('resize', sizeKueh);
+// the kueh gets its own small renderer, made only when it's first needed so it can never hold up the opening
+let kueh = null, kuehFailed = false, kuehValue = 0;
+function getKueh() {
+  if (!kueh && !kuehFailed) {
+    try { kueh = createKueh($('kueh'), { peelable: Math.min(9, Math.max(1, layers.length)) }); sizeKueh(); kueh.set(kuehValue); }
+    catch (e) { kuehFailed = true; console.error('kueh', e); }
+  }
+  return kueh;
+}
+function sizeKueh() { const c = $('kueh'); if (kueh) kueh.resize(c.clientWidth || 300, c.clientHeight || 300); }
+addEventListener('resize', sizeKueh);
 let shownStep = -2;
 function updateLayers(p) {
   const n = layers.length;
   const q = Math.max(0, p * (n + 0.5) - 0.15);              // layer k peels while q goes from k to k+1
-  kueh.set(Math.min(q, n));
+  kuehValue = Math.min(q, n);
+  if (kueh) kueh.set(kuehValue);
   const step = Math.min(n, Math.floor(q + 0.4));             // its message appears once it's mostly off
   if (step === shownStep) return;
   shownStep = step;
@@ -415,7 +424,7 @@ function frame() {
         $('memCap').style.opacity = String(smooth(-0.5, -0.1, f) * (1 - smooth(gallery.count - 0.5, gallery.count - 0.1, f)));
       }
     }
-    if (id === 'ch-layers' || (id === 'ch-memories' && p > 0.97)) kueh.update(dt, t);
+    if (id === 'ch-layers' || (id === 'ch-memories' && p > 0.9)) { const k = getKueh(); if (k) { try { k.update(dt, t); } catch (e) { kuehFailed = true; kueh = null; console.error(e); } } }
     if (id === 'ch-layers') updateLayers(clamp01((p - 0.12) / 0.88));
     if (id === 'ch-letter') updateLetter(clamp01((p - 0.32) / 0.68), smooth(0.22, 0.31, p));   // the packet appears once we've landed in the grove
     // the finale's words wait until we're home at Merlion Park

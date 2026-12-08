@@ -14,6 +14,21 @@
 </head>
 <body>
 <canvas id="bay" aria-label="Marina Bay at night"></canvas>
+<script>
+  // If anything stops the page from starting on a phone, say what it was, on screen, so it can be fixed.
+  (function () {
+    var shown = false;
+    function show(msg) {
+      var btn = document.getElementById('openBtn'), el = document.getElementById('bootErr');
+      if (!el || !btn || !btn.disabled || shown) return;
+      shown = true; el.hidden = false;
+      el.textContent = 'It didn\u2019t load: ' + String(msg).slice(0, 220);
+    }
+    addEventListener('error', function (e) { show((e.message || 'error') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); }, true);
+    addEventListener('unhandledrejection', function (e) { show(e.reason && (e.reason.message || e.reason)); });
+    setTimeout(function () { show('still not ready after 20 seconds'); }, 20000);
+  })();
+</script>
 
 <!-- opening screen -->
 <section id="gate" class="screen show">
@@ -21,6 +36,7 @@
   <p class="gate-sub">Something made with love, from Singapore to wherever you are tonight.</p>
   <button id="openBtn" class="btn-primary" disabled>Loading…</button>
   <p class="gate-hint">Hold your phone upright, then scroll</p>
+  <p id="bootErr" class="gate-hint" hidden></p>
 </section>
 
 <!-- the story: scroll moves the camera -->
