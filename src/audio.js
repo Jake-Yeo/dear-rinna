@@ -5,41 +5,13 @@
 //   · fireworks: the whistle going up, then the boom, arriving late the way it does from across the bay
 //   · a soft whoosh when a lantern is let go
 // Nothing plays until she taps Open (browsers require a tap before sound).
-const NOTE = n => 440 * Math.pow(2, (n - 69) / 12);
+import { MOON_LOOP_SECONDS, MOON_NOTES } from './moon-music.js';
 
-// "The Moon Represents My Heart" (月亮代表我的心), music by Weng Ching-hsi.
-// Arranged in C for music box. Each entry is [melody MIDI note, beats, optional bass MIDI note].
-// Melody reference: https://jianpu.space/zh-tw/songList/90
-const VERSE = [
-  [72, 1.5, 48], [76, 0.5], [79, 1.5], [72, 0.5],
-  [71, 1.5, 52], [76, 0.5], [79, 1.5], [79, 0.5],
-  [81, 1.5, 53], [83, 0.5], [84, 1.5], [81, 0.5],
-  [79, 3, 48], [76, 0.5], [74, 0.5],
-  [72, 1.5, 45], [72, 0.5], [72, 1], [76, 0.5], [74, 0.5],
-  [72, 1.5, 53], [72, 0.5], [72, 1], [74, 0.5], [76, 0.5],
-];
-const CADENCE = [[74, 1.5, 50], [69, 0.5], [71, 1.5, 43], [74, 0.5]];
-const BRIDGE = [
-  [76, 1.5, 48], [74, 0.5], [72, 1], [79, 1],
-  [71, 3, 52], [69, 0.5], [71, 0.5],
-  [69, 1.5, 53], [71, 0.5], [69, 1], [67, 1],
-  [76, 3, 48], [79, 1],
-  [76, 1.5, 48], [74, 0.5], [72, 1], [79, 1],
-  [71, 3, 52], [69, 0.5], [71, 0.5],
-  [72, 1.5, 53], [72, 0.5], [72, 1], [74, 0.5], [76, 0.5],
-  [74, 3, 43], [67, 1],
-];
-const TUNE = [
-  [67, 1],
-  ...VERSE, [74, 1.5, 50], [72, 0.5], [69, 1], [76, 1], [74, 3, 43], [67, 1],
-  ...VERSE, ...CADENCE, [72, 3, 48], [79, 1],
-  ...BRIDGE,
-  ...VERSE, ...CADENCE, [72, 4, 48],
-];
-const BEAT = 60 / 78;
+const NOTE = n => 440 * Math.pow(2, (n - 69) / 12);
+const TINE_FREQUENCY_DIVISOR = 100;
 
 export function createAudio() {
-  let ctx = null, master, music, amb, sfx, verb, started = false, muted = false;
+  let ctx = null, master, music, amb, sfx, verb, tineWave, started = false, muted = false;
   const mix = { water: null, city: null, insects: null };
   let mood = { water: 0.5, city: 0.4, insects: 0.2, music: 0.55 };
 
@@ -69,6 +41,14 @@ export function createAudio() {
     music = ctx.createGain(); music.gain.value = 0.5; music.connect(master); music.connect(verb);
     amb = ctx.createGain(); amb.gain.value = 0.8; amb.connect(master);
     sfx = ctx.createGain(); sfx.gain.value = 0.9; sfx.connect(master); sfx.connect(verb);
+
+    // Express the tine's stretched partials on a lower base frequency so one oscillator can play all four.
+    const partials = new Float32Array(541);
+    partials[100] = 1;
+    partials[201] = 0.28;
+    partials[398] = 0.1;
+    partials[540] = 0.05;
+    tineWave = ctx.createPeriodicWave(new Float32Array(partials.length), partials, { disableNormalization: true });
 
     // water: brown noise, low-passed, swelling and falling like small waves against the wall
     const wf = ctx.createBiquadFilter(); wf.type = 'lowpass'; wf.frequency.value = 420; wf.Q.value = 0.4;
@@ -102,27 +82,27 @@ export function createAudio() {
 
   // ── the music box ──────────────────────────────────────────────────────────
   function tine(time, midi, vel = 1, dest = music) {
-    const f = NOTE(midi);
     const g = ctx.createGain(); g.connect(dest);
     g.gain.setValueAtTime(0, time); g.gain.linearRampToValueAtTime(0.22 * vel, time + 0.004);
     g.gain.exponentialRampToValueAtTime(0.0008, time + 2.6);
-    for (const [mul, amp] of [[1, 1], [2.01, 0.28], [3.98, 0.1], [5.4, 0.05]]) {   // a metal tine's slightly stretched partials
-      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f * mul;
-      const a = ctx.createGain(); a.gain.value = amp; o.connect(a); a.connect(g);
-      o.start(time); o.stop(time + 2.8);
-    }
+    const o = ctx.createOscillator();
+    o.setPeriodicWave(tineWave);
+    o.frequency.value = NOTE(midi) / TINE_FREQUENCY_DIVISOR;
+    o.connect(g); o.start(time); o.stop(time + 2.8);
   }
-  let nextT = 0, idx = 0;
+  let songStart = 0, noteIndex = 0;
   function schedule() {
     const now = ctx.currentTime;
-    nextT = Math.max(nextT, now);
-    while (nextT < now + 0.6) {
-      const [note, beats, bass] = TUNE[idx];
-      tine(nextT, note, 0.9 + Math.random() * 0.15);
-      if (bass !== undefined) tine(nextT, bass, 0.45);
-      nextT += beats * BEAT;
-      idx = (idx + 1) % TUNE.length;
-      if (idx === 0) nextT += BEAT * 1.5;
+    // Keep the notes spaced when a slow frame misses the next onset.
+    songStart = Math.max(songStart, now - MOON_NOTES[noteIndex][0]);
+    while (songStart + MOON_NOTES[noteIndex][0] < now + 0.6) {
+      const [offset, pitch, velocity] = MOON_NOTES[noteIndex];
+      tine(songStart + offset, pitch, velocity / 90);
+      noteIndex++;
+      if (noteIndex === MOON_NOTES.length) {
+        noteIndex = 0;
+        songStart += MOON_LOOP_SECONDS;
+      }
     }
   }
 
@@ -191,7 +171,7 @@ export function createAudio() {
       try { muted = localStorage.getItem('rinna-muted') === '1'; } catch {}
       build();
       ctx.resume?.();
-      nextT = ctx.currentTime + 1.2;
+      songStart = ctx.currentTime + 1.2;
       set(master.gain, muted ? 0 : 0.9, 1.2);
       nextHorn = ctx.currentTime + 25 + Math.random() * 30;
     },
