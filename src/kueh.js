@@ -187,26 +187,27 @@ export function createKueh(canvas, { peelable = 5 } = {}) {
           pos[b3] += dx * lam * wb; pos[b3 + 1] += dy * lam * wb; pos[b3 + 2] += dz * lam * wb;
         }
         // B's surface is held to where it rests by chewy springs (its underside is stuck to the rest of the kueh)
-        const kb = 1 / (1 + 5e-5 / h2);
+        const kb = 1 / (1 + 2.5e-5 / h2);
         for (let p = NA; p < NA * 2; p++) { const q = p * 3; pos[q] += (home[q] + sway * homeY - pos[q]) * kb * 0.5; pos[q + 1] += (home[q + 1] - pos[q + 1]) * kb; pos[q + 2] += (home[q + 2] - pos[q + 2]) * kb * 0.5; }
         // glue: A's middle sits half a layer above B's top; holds, stretches a little, then lets go
         if (B >= 0) for (let p = 0; p < NA; p++) {
           const a3 = p * 3, b3 = (p + NA) * 3;
-          const dx = pos[a3] - pos[b3], dy = pos[a3 + 1] - pos[b3 + 1], dz = pos[a3 + 2] - pos[b3 + 2];
-          const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          // each bit of A is glued to the spot right above its partner on B: it can't slide sideways at all
+          const tx = pos[a3] - pos[b3], tn = pos[a3 + 1] - pos[b3 + 1] - glueRest, tz = pos[a3 + 2] - pos[b3 + 2];
           if (glue[p]) {
-            const sep = len - glueRest;
-            if (sep > 0.19 || lift > 0) { glue[p] = 0; broke++; continue; }
-            // cohesive glue: firm when touching, then gives way gradually as it's pulled apart, so it
-            // peels smoothly like soft kueh rather than popping like velcro
-            const hold = 1 - smoothstep01((sep - 0.04) / 0.15);
-            const w = inv[p] + 1;
-            const lam = -sep * hold / (w + 1e-6 / h2) / (len || 1e-9);
-            pos[a3] += dx * lam * inv[p]; pos[a3 + 1] += dy * lam * inv[p]; pos[a3 + 2] += dz * lam * inv[p];
-            pos[b3] -= dx * lam; pos[b3 + 1] -= dy * lam; pos[b3 + 2] -= dz * lam;
+            if (tn > 0.19 || tx * tx + tz * tz > 0.1 || lift > 0.6) { glue[p] = 0; broke++; continue; }
+            // cohesive glue: firm while touching, giving way gradually as it's lifted, so it peels
+            // smoothly like soft kueh rather than popping like velcro
+            const hold = 1 - smoothstep01((tn - 0.04) / 0.15);
+            const k = 1 / ((inv[p] + 1) * (1 + 2e-7 / h2));
+            pos[a3] -= tx * k * inv[p]; pos[a3 + 1] -= tn * hold * k * inv[p]; pos[a3 + 2] -= tz * k * inv[p];
+            pos[b3] += tx * k * 0.4; pos[b3 + 1] += tn * hold * k * 0.45; pos[b3 + 2] += tz * k * 0.4;
           } else {
-            if (len < glueRest + 0.01 && lift === 0 && peel < 0.97) glue[p] = 1;   // pressed back down: sticks again
-            if (dy < glueRest && inv[p] && Math.abs(dx) < 0.1) pos[a3 + 1] = pos[b3 + 1] + glueRest;   // can't sink in
+            if (tn < 0.01 && tx * tx + tz * tz < 0.0004 && lift === 0 && peel < 0.97) glue[p] = 1;   // pressed back down: sticks again
+            if (tn < 0 && inv[p]) {
+              pos[a3 + 1] -= tn;                                           // can't sink into the layer below
+              prev[a3] = pos[a3] - (pos[a3] - prev[a3]) * 0.3; prev[a3 + 2] = pos[a3 + 2] - (pos[a3 + 2] - prev[a3 + 2]) * 0.3;   // and it doesn't skate on it
+            }
           }
         }
       }
@@ -254,7 +255,7 @@ export function createKueh(canvas, { peelable = 5 } = {}) {
     ly.dirty = false;
   }
 
-  let target = 0, t = 0;
+  let target = 0, t = 0, acc = 0;
   setup(0);
   // compile the shaders in the background so the first frame on screen doesn't stall
   if (renderer.compileAsync) renderer.compileAsync(scene, camera).catch(() => {}); else renderer.compile(scene, camera);
@@ -277,7 +278,15 @@ export function createKueh(canvas, { peelable = 5 } = {}) {
       const local = Math.min(1, t - active);
       const peel = Math.min(1, Math.max(0, local / 0.75)), lift = Math.max(0, (local - 0.75) / 0.25);
       broke = 0;
-      step(dt, peel, lift);
+      if (peel <= 0.0005 && lift === 0) {
+        // not being peeled: the kueh just sits there, exactly as made
+        if (layers[A].dirty || (B >= 0 && layers[B].dirty)) { setup(A); reset(layers[A]); if (B >= 0) reset(layers[B]); }
+        acc = 0;
+      } else {
+        // fixed-size physics steps, so it behaves the same on a slow phone as on a fast laptop
+        acc = Math.min(acc + dt, 3 / 60);
+        while (acc >= 1 / 60) { step(1 / 60, peel, lift); acc -= 1 / 60; }
+      }
       // the whole kueh wobbles like jelly when bits come unstuck, and settles slowly
       swayV += (-80 * sway - 1.6 * swayV) * dt + Math.min(40, broke) * 0.0009 * (Math.random() < 0.5 ? -1 : 1);
       sway += swayV * dt;
@@ -285,7 +294,8 @@ export function createKueh(canvas, { peelable = 5 } = {}) {
       normals();
       layers.forEach((ly, i) => {
         ly.mesh.visible = i >= active && !(i === A && lift >= 0.999);
-        if (i === A) { skin(ly, 0); ly.mesh.material.opacity = 1 - Math.max(0, (lift - 0.5) / 0.5); }
+        if ((i === A || i === B) && peel <= 0.0005 && lift === 0) reset(ly);
+        else if (i === A) { skin(ly, 0); ly.mesh.material.opacity = 1 - Math.max(0, (lift - 0.5) / 0.5); }
         else if (i === B) skin(ly, 1);
         else { reset(ly); ly.mesh.position.x = sway * ly.y0 / 2; ly.mesh.scale.y = 1 + sway * 0.4 * Math.sin(time * 9); }
       });
