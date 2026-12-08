@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { facadeMaterial } from './facade.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 export const MERLION = { x: -78, z: 121, rot: -0.55 };   // rot: turned a little south of due east, towards MBS
 const LAND_Y = 0.75;
@@ -82,15 +84,37 @@ function statue() {
   return g;
 }
 
+const MERLION_H = 4.1;   // drawn a little larger than life (8.6 m) so it holds the opening shot
+function loadModel() {
+  const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+  return new Promise((ok, fail) => loader.load('models/merlion.glb', gltf => {
+    gltf.scene.updateMatrixWorld(true);
+    const parts = [];
+    gltf.scene.traverse(o => {
+      if (!o.isMesh) return;
+      // unpack the compressed positions into plain statue-space coordinates, one flat face at a time
+      const src = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, p = src.attributes.position, v = new THREE.Vector3();
+      const pos = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).multiplyScalar(MERLION_H); pos.set([v.x, v.y, v.z], i * 3); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const waves = o.name.includes('waves') || o.parent?.name?.includes('waves');
+      parts.push(colored(g, (c, x, y) => {
+        if (waves) c.set('#4f6a8f').lerp(new THREE.Color('#8aa6c8'), THREE.MathUtils.clamp(y / 0.3, 0, 1));
+        else c.set('#9c7468').lerp(new THREE.Color('#e8c49a'), THREE.MathUtils.clamp((y - 0.4) / 3.2, 0, 1));   // floodlit stone, warm, not blown out
+      }));
+    });
+    ok(new THREE.Mesh(mergeGeometries(parts), new THREE.MeshBasicMaterial({ vertexColors: true })));
+  }, undefined, fail));
+}
+
 // the jet of water from the Merlion's mouth: a stream of droplets on a parabola into the bay
-function jet() {
+function jet(mouth = new THREE.Vector3(0, 2.95, -0.78)) {
   const N = 220, pos = new Float32Array(N * 3), seed = new Float32Array(N);
   for (let i = 0; i < N; i++) seed[i] = Math.random();
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
   const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#cfe0f2', size: 0.16, transparent: true, opacity: 0.85 }));
   pts.frustumCulled = false;
-  const mouth = new THREE.Vector3(0, 2.95, -0.78);
   pts.userData.update = t => {
     for (let i = 0; i < N; i++) {
       const s = (seed[i] + t * 0.55) % 1;          // position along the arc
@@ -108,8 +132,14 @@ export function makeMerlionPark({ WS = 2.6 } = {}) {
   const root = new THREE.Group(), anim = [];
 
   const m = new THREE.Group();
-  m.add(statue());
-  const j = jet(); m.add(j);
+  const simple = statue();
+  m.add(simple);
+  let j = jet(); m.add(j);
+  // the detailed sculpted Merlion (simplified from a 260k-triangle model to about 15k), swapped in once loaded
+  loadModel().then(model => {
+    m.remove(simple); m.add(model);
+    m.remove(j); j = jet(new THREE.Vector3(0, 0.878 * MERLION_H + 0.02, -0.238 * MERLION_H - 0.05)); m.add(j);
+  }).catch(e => console.warn('merlion model', e));
   const splash = new THREE.Mesh(new THREE.CircleGeometry(0.7, 10), new THREE.MeshBasicMaterial({ color: '#8aa6c8', transparent: true, opacity: 0.5 }));
   splash.rotation.x = -Math.PI / 2; splash.position.set(0, 0.02 - LAND_Y, -8.2); m.add(splash);
   m.position.set(MERLION.x, LAND_Y, MERLION.z);

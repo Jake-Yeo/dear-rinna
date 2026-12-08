@@ -162,3 +162,11 @@ html.clean #story, html.clean .dots, html.clean #gate { display: none !important
 
 /* captions that wait for the camera to arrive start hidden; the script fades them in */
 #ch-finale .cap.top, #ch-finale .cap.end, #memCap { opacity: 0; }
+
+/* sound on/off */
+.sound-btn { position: fixed; z-index: 30; top: calc(12px + var(--safe-t)); right: 12px; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(5, 8, 22, .45); color: var(--ink); border: 1px solid rgba(255, 220, 170, .22); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.sound-btn .x { display: none; }
+.sound-btn.off .x { display: inline; }
+.sound-btn.off .wave { display: none; }
+body.locked .sound-btn { visibility: hidden; }

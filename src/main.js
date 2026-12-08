@@ -12,6 +12,7 @@ import { createLanterns, createLanternField } from './lanterns.js';
 import { BAY } from './shore.js';
 import { createGallery } from './gallery.js';
 import { createKueh, RAINBOW } from './kueh.js';
+import { createAudio } from './audio.js';
 
 const $ = id => document.getElementById(id);
 const clean = s => String(s ?? '').replace(/^\s*✏️\s*/u, '');
@@ -58,6 +59,17 @@ const scene = bay.scene;
 const fw = createFireworks(scene);
 const lanterns = createLanterns(scene);
 const field = createLanternField(scene, BAY);
+const audio = createAudio();
+// fireworks and lanterns make their sounds; booms arrive late, from however far across the bay they burst
+{
+  const launch = fw.launch.bind(fw);
+  fw.launch = (target, o = {}) => {
+    audio.launch(camera.position.distanceTo(target), o.delay || 0);
+    launch(target, { ...o, onBurst: p => { o.onBurst?.(p); audio.burst(camera.position.distanceTo(p), o.style === 'heart'); } });
+  };
+  const releaseAt = lanterns.releaseAt.bind(lanterns);
+  lanterns.releaseAt = p => { audio.whoosh(); releaseAt(p); };
+}
 
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: PIXEL ? 0 : 4 }));
 // Size the passes in drawing-buffer pixels so resizing allocates each target once.
@@ -187,6 +199,8 @@ let started = false, startT = 0;
 const openButton = $('openBtn');
 document.body.classList.add('locked');
 openButton.addEventListener('click', () => {
+  try { audio.start(); } catch (e) { console.warn('audio', e); }
+  updateSoundBtn();
   start();
 });
 function start() {
@@ -197,6 +211,9 @@ function start() {
   scrollTo(0, 0);
   setTimeout(() => document.body.classList.add('begun'), 2600);
 }
+// sound on/off, remembered on her phone
+function updateSoundBtn() { const b = $('soundBtn'); b.classList.toggle('off', audio.muted); b.setAttribute('aria-label', audio.muted ? 'Turn sound on' : 'Turn sound off'); }
+$('soundBtn').addEventListener('click', () => { if (!audio.started) audio.start(); else audio.toggle(); updateSoundBtn(); });
 $('replayBtn').addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
 
 // ---------- taps on the bay (the story layer sits on top, so we raycast from its clicks) ----------
@@ -438,6 +455,15 @@ function frame() {
       lastCh = id;
     }
     lanterns.setRate(id === 'ch-layers' ? 0.5 : id === 'ch-finale' ? 1.2 : 0.15);
+    audio.setMood({
+      'ch-intro':    { water: 0.9, city: 0.5, insects: 0.35, music: 0.45 },
+      'ch-lanterns': { water: 0.9, city: 0.35, insects: 0.2, music: 0.6 },
+      'ch-memories': { water: 0.35, city: 0.3, insects: 0.1, music: 0.85 },
+      'ch-layers':   { water: 0.25, city: 0.25, insects: 0.1, music: 0.8 },
+      'ch-letter':   { water: 0.1, city: 0.2, insects: 1, music: 0.55 },
+      'ch-finale':   { water: 0.7, city: 0.4, insects: 0.2, music: 0.5 },
+    }[id] || {});
+    audio.birthday(id === 'ch-finale' && p > 0.72);
     // the field: lit one by one as we glide in, lifted off the water as she scrolls through the lantern chapter
     const order = chapters.findIndex(c => c.id === 'ch-lanterns');
     field.set(ai < order ? smooth(0.3, 0.97, p) : 1, ai < order ? 0 : ai === order ? clamp01((p - 0.04) / 0.86) : 1, dt);
@@ -487,6 +513,7 @@ function frame() {
   bay.update(t, dt);
   fw.update(dt, renderer.getPixelRatio());
   lanterns.update(t, dt, camera, renderer);
+  audio.update();
   field.update(t, camera, renderer);
 
   grade.uniforms.time.value = t; grade.uniforms.aspect.value = camera.aspect;
@@ -506,9 +533,9 @@ function syncAnimation() {
   lastNow = performance.now();
   renderer.setAnimationLoop(pageActive && !document.hidden && !contextLost ? frame : null);
 }
-document.addEventListener('visibilitychange', syncAnimation);
-addEventListener('pagehide', () => { pageActive = false; syncAnimation(); });
-addEventListener('pageshow', () => { pageActive = true; syncAnimation(); });
+document.addEventListener('visibilitychange', () => { syncAnimation(); if (document.hidden) audio.suspend(); else audio.resume(); });
+addEventListener('pagehide', () => { pageActive = false; syncAnimation(); audio.suspend(); });
+addEventListener('pageshow', () => { pageActive = true; syncAnimation(); audio.resume(); });
 canvas.addEventListener('webglcontextlost', event => {
   event.preventDefault();
   contextLost = true;
