@@ -82,10 +82,14 @@ export function createAudio() {
       o.start(time); o.stop(time + 2.8);
     }
   }
-  // a gentle tune in the major pentatonic, the kind that sounds like an old Singapore radio jingle; [semitones from C5, beats]
-  const TUNE = [[7, 1], [9, 1], [12, 2], [9, 1], [7, 1], [4, 2], [2, 1], [4, 1], [7, 1], [4, 1], [2, 2], [0, 2],
-                [4, 1], [7, 1], [9, 2], [12, 1], [9, 1], [7, 2], [4, 1], [7, 1], [2, 1], [4, 1], [0, 4]];
-  const BASS = [0, 9 - 12, 5 - 12, 7 - 12];
+  // "Rasa Sayang", the folk song every Singapore school sang; [semitones from C5, beats, soft bass note]
+  //   Ra-sa sa-yang, hey!  /  Ra-sa sa-yang sa-yang hey!  /  Hey, li-hat no-na ja-uh  /  Ra-sa sa-yang sa-yang hey!
+  const LINE = [[7, .5, 0], [9, .5], [12, .75], [12, .25], [14, .5, 5], [12, .5], [9, .5], [7, .5]];
+  const TUNE = [...LINE,
+                [4, .5, 0], [7, .5], [9, .5], [12, .5], [12, .5, 7], [14, .5], [12, 1],
+                ...LINE,
+                [4, .5, 0], [7, .5], [9, .5], [12, .5], [16, .5, 7], [14, .5], [12, 1.5, 0]];
+  const BASS = [0, 9 - 12, 5 - 12, 7 - 12];   // under Happy Birthday
   // "Happy Birthday" (the tune has been in the public domain for years), in C
   const BIRTHDAY = [[-5, .75], [-5, .25], [-3, 1], [-5, 1], [0, 1], [-1, 2], [-5, .75], [-5, .25], [-3, 1], [-5, 1], [2, 1], [0, 2],
                     [-5, .75], [-5, .25], [7, 1], [4, 1], [0, 1], [-1, 1], [-3, 2], [5, .75], [5, .25], [4, 1], [0, 1], [2, 1], [0, 3]];
@@ -95,9 +99,9 @@ export function createAudio() {
     if (!ctx) return;
     while (nextT < ctx.currentTime + 0.6) {
       if (idx === 0) { song = wantBirthday ? BIRTHDAY : TUNE; }
-      const [n, beats] = song[idx];
+      const [n, beats, bass] = song[idx];
       tine(nextT, 72 + n, 0.9 + Math.random() * 0.15);
-      if (idx % 4 === 0) tine(nextT, 60 + BASS[bar++ % BASS.length], 0.45);   // a soft low note every few
+      if (song === TUNE ? bass !== undefined : idx % 4 === 0) tine(nextT, 48 + (song === TUNE ? bass : 12 + BASS[bar++ % BASS.length]), 0.45);   // a soft low note under the tune
       nextT += beats * BEAT * (song === BIRTHDAY ? 0.95 : 1);
       idx = (idx + 1) % song.length;
       if (idx === 0) nextT += BEAT * 3;   // breathe between verses
