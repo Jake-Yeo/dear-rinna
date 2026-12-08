@@ -102,6 +102,15 @@ await build({
   outfile: path.join(DIST, 'app.js'), legalComments: 'none', logLevel: 'warning',
 });
 for (const f of ['index.html', 'style.css']) await fs.copyFile(path.join(ROOT, f), path.join(DIST, f));
+// Stamp the page's code and styles with a fingerprint of their contents, so a phone that still has the
+// previous version cached can never pair a new page with old code (or the other way round).
+{
+  const stamp = async f => createHash('sha1').update(await fs.readFile(path.join(DIST, f))).digest('hex').slice(0, 10);
+  const html = (await fs.readFile(path.join(DIST, 'index.html'), 'utf8'))
+    .replace('src="app.js"', `src="app.js?v=${await stamp('app.js')}"`)
+    .replace('href="style.css"', `href="style.css?v=${await stamp('style.css')}"`);
+  await fs.writeFile(path.join(DIST, 'index.html'), html);
+}
 await fs.cp(path.join(ROOT, 'fonts'), path.join(DIST, 'fonts'), { recursive: true });
 if (existsSync(path.join(ROOT, 'models'))) await fs.cp(path.join(ROOT, 'models'), path.join(DIST, 'models'), { recursive: true, filter: s => !s.includes(`${path.sep}raw`) && !/mbs-towers|helix-bridge/.test(s) });   // MBS is drawn by hand now; the Helix is out for now
 await fs.writeFile(path.join(DIST, '.nojekyll'), '');

@@ -11,16 +11,17 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 // top to bottom: the rainbow, ending in the plain coconut-white base
 const COLORS = ['#c8183a', '#ef6a24', '#f4bf2a', '#4fae45', '#1d98d2', '#3e57c0', '#8e4cc2', '#ee6fa4', '#f3ecdc'];
 const L = 2.5, D = 1.35, H = 0.205, GAP = 0.008;
-const NX = 28, NZ = 14;                     // particle grid per layer: along the length, across the depth
-const SUB = 8;                              // physics substeps per frame
+const NX = 24, NZ = 12;                     // particle grid per layer: along the length, across the depth
+const SUB = 6;                              // physics substeps per frame
 
 export function createKueh(canvas, { peelable = 5 } = {}) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'low-power' });
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.NeutralToneMapping;   // keeps the colours as bright as the real thing
   const scene = new THREE.Scene();
   const pm = new THREE.PMREMGenerator(renderer);
-  scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = pm.fromScene(new RoomEnvironment(), 0.04, 0.1, 100, { size: 64 }).texture;   // small: it's only for the gloss
+  pm.dispose();
   scene.environmentIntensity = 0.4;
   const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 50);
   scene.add(new THREE.HemisphereLight('#9fb4ff', '#3a2030', 0.45));
@@ -66,6 +67,15 @@ export function createKueh(canvas, { peelable = 5 } = {}) {
           #include <opaque_fragment>`);
     };
     return m;
+  }
+
+  // a soft contact shadow on the leaf
+  {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d'), r = x.createRadialGradient(32, 32, 4, 32, 32, 32);
+    r.addColorStop(0, 'rgba(0,0,0,.55)'); r.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = r; x.fillRect(0, 0, 64, 64);
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(L * 1.5, D * 1.7), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+    sh.rotation.x = -Math.PI / 2; sh.position.y = 0.002; root.add(sh);
   }
 
   // ── the layers, bottom (white) up to the red top
@@ -145,6 +155,7 @@ export function createKueh(canvas, { peelable = 5 } = {}) {
   }
   let sway = 0, swayV = 0, broke = 0;
 
+  const smoothstep01 = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
   let homeY = 0;
   function step(dt, peel, lift) {
     const h = dt / SUB, h2 = h * h, g = 9.8 * 0.4 * h2;
@@ -184,9 +195,13 @@ export function createKueh(canvas, { peelable = 5 } = {}) {
           const dx = pos[a3] - pos[b3], dy = pos[a3 + 1] - pos[b3 + 1], dz = pos[a3 + 2] - pos[b3 + 2];
           const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
           if (glue[p]) {
-            if (len > glueRest + 0.11 || lift > 0) { glue[p] = 0; broke++; continue; }
+            const sep = len - glueRest;
+            if (sep > 0.19 || lift > 0) { glue[p] = 0; broke++; continue; }
+            // cohesive glue: firm when touching, then gives way gradually as it's pulled apart, so it
+            // peels smoothly like soft kueh rather than popping like velcro
+            const hold = 1 - smoothstep01((sep - 0.04) / 0.15);
             const w = inv[p] + 1;
-            const lam = -(len - glueRest) / (w + 1e-6 / h2) / (len || 1e-9);
+            const lam = -sep * hold / (w + 1e-6 / h2) / (len || 1e-9);
             pos[a3] += dx * lam * inv[p]; pos[a3 + 1] += dy * lam * inv[p]; pos[a3 + 2] += dz * lam * inv[p];
             pos[b3] -= dx * lam; pos[b3 + 1] -= dy * lam; pos[b3 + 2] -= dz * lam;
           } else {
@@ -241,6 +256,8 @@ export function createKueh(canvas, { peelable = 5 } = {}) {
 
   let target = 0, t = 0;
   setup(0);
+  // compile the shaders in the background so the first frame on screen doesn't stall
+  if (renderer.compileAsync) renderer.compileAsync(scene, camera).catch(() => {}); else renderer.compile(scene, camera);
   return {
     // value: how many layers are peeled, continuously (k → k+1 peels layer k off and floats it away)
     set(value) { target = value; },
@@ -249,7 +266,7 @@ export function createKueh(canvas, { peelable = 5 } = {}) {
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.position.set(0, 3.3, w / h < 1 ? 10.2 : 8.4);
-      camera.lookAt(0, 1.05, 0);
+      camera.lookAt(0, 1.25, 0);
       camera.updateProjectionMatrix();
     },
     update(dt, time) {

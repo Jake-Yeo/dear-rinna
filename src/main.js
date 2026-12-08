@@ -424,6 +424,7 @@ function frame() {
         $('memCap').style.opacity = String(smooth(-0.5, -0.1, f) * (1 - smooth(gallery.count - 0.5, gallery.count - 0.1, f)));
       }
     }
+    if (id === 'ch-memories' && p > 0.5 && !kueh) getKueh();   // set the kueh up well before it's needed
     if (id === 'ch-layers' || (id === 'ch-memories' && p > 0.9)) { const k = getKueh(); if (k) { try { k.update(dt, t); } catch (e) { kuehFailed = true; kueh = null; console.error(e); } } }
     if (id === 'ch-layers') updateLayers(clamp01((p - 0.12) / 0.88));
     if (id === 'ch-letter') updateLetter(clamp01((p - 0.32) / 0.68), smooth(0.22, 0.31, p));   // the packet appears once we've landed in the grove
