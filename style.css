@@ -32,6 +32,7 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 
 /* the bay sits behind everything, sized to the large viewport so iOS toolbars don't resize it */
 #bay { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; height: 100lvh; display: block; z-index: 0; }
+#cut { position: fixed; inset: 0; z-index: 1; background: #04050d; opacity: 0; pointer-events: none; }
 html.pixel #bay { image-rendering: pixelated; image-rendering: crisp-edges; }
 
 .btn-primary { min-height: 50px; padding: 0 30px; border-radius: 99px; font-weight: 600; letter-spacing: .02em; color: var(--ink); border: 1px solid rgba(232, 196, 138, .6); }

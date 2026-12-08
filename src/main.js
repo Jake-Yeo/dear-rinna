@@ -142,7 +142,7 @@ function loadPhotoManifest() {
 const look = V(0, 0, 0), pos = V(0, 0, 0);
 const tLook = V(0, 0, 0), tPos = V(0, 0, 0);
 let layout = {};
-let routes = null;
+let routes = null, finViews = [];
 function computeLayout() {
   // The opening view is the classic one from Merlion Park: the Merlion close on the right,
   // spouting into the bay, Marina Bay Sands across the water. Portrait phones stand a little
@@ -440,6 +440,17 @@ function buildRoutes() {
     [-112, 23, -30], [-112, 22.5, -30], [-112, 22.5, -30], [-112, 22.5, -30],
     [-60, 12, 70], [-136, 5, 90], [-128, 6, 90],
     [-50, 18, 40], [-20, 20, 20], restLook, restLook], 3.5);
+  // once home, the finale slowly cycles through the bay's postcard views, each framed so Marina Bay
+  // Sands and the sky over it (where the fireworks go up) stay in shot; each drifts a little while it's on
+  const view = (a, b, la, lb) => ({ a: V(...a), b: V(...b), la: V(...la), lb: V(...lb) });
+  finViews = [
+    { a: restPos.clone(), b: restPos.clone().add(V(0.6, 0.3, -0.9)), la: restLook.clone(), lb: restLook.clone().add(V(0, 1.2, 0)) },   // the Merlion
+    view([9, 6.3, -99], [8.2, 7.4, -98.6], [16, 12, -60], [14, 14.5, -60]),          // up through the Supertrees to the SkyPark
+    view([-73, 5.2, 21], [-71, 6.2, 18], [-10, 22, -14], [-8, 24, -14]),              // the ArtScience lotus
+    view([-151, 13.5, -42], [-149, 14.5, -38], [-29, 30, -16], [-27, 32, -16]),       // MBS framed in the Flyer
+    view([-166, 18.5, 104], [-164, 19.5, 100], [-19, 24, -14], [-17, 26, -14]),       // over the Esplanade durians
+    view([-68, 64, 108], [-64, 66, 102], [-4, 30, -14], [-2, 32, -14]),               // the whole bay from above
+  ];
   routes = [
     p => intro(easeIO((p - 0.16) / 0.84)),
     p => lan(p),
@@ -456,6 +467,16 @@ function routePose(i, p) {
 
 // ---------- frame loop ----------
 let lastCh = '', lanternsWarm = false, memFocus = 0, shownPhoto = -1;
+// the finale's resting views: every VIEW_S seconds a soft dip to dark and on to the next one
+const FIN_REST = 0.9, VIEW_S = Number(QS.get('viewS')) || 10, DIP_S = Math.min(0.8, VIEW_S * 0.15), cutEl = $('cut');   // ?viewS= is for testing
+let restT = 0, viewIdx = 0, snapCam = false, cycleFade = 0, cutFlash = 0, lastDark = 0;
+function restPose(T) {
+  const k = Math.floor(T / VIEW_S), i = k % finViews.length, s = T - k * VIEW_S, u = s / VIEW_S;
+  if (i !== viewIdx) { viewIdx = i; snapCam = true; }     // switched while the screen is dark
+  cycleFade = Math.max(smooth(VIEW_S - DIP_S, VIEW_S, s), k === 0 ? 0 : 1 - smooth(0, DIP_S, s));
+  const v = finViews[i], e = smooth(0, 1, u) * 0.5 + u * 0.5;   // an unhurried drift
+  return { pos: v.a.clone().lerp(v.b, e), look: v.la.clone().lerp(v.lb, e) };
+}
 const finCap = document.querySelector('#ch-finale .cap.top'), finEnd = document.querySelector('#ch-finale .cap.end');
 let lastNow = performance.now(), elapsed = 0, nextFw = 0, finaleShown = false;
 let ready = false, pageActive = true, contextLost = false, needsEnvironment = false;
@@ -477,7 +498,9 @@ function frame() {
     const p = chapterProgress(chapters[ai]);
     [...dots.children].forEach((d, i) => d.classList.toggle('on', i === ai));
     const since = (now - startT) / 1000;
-    const pose = routePose(ai, p);
+    let pose = routePose(ai, p);
+    if (id === 'ch-finale' && p >= FIN_REST) { restT += dt; pose = restPose(restT); }
+    else if (restT > 0) { if (viewIdx !== 0) { cutFlash = 1; snapCam = true; } restT = 0; viewIdx = 0; cycleFade = 0; }   // scrolled back up mid-cycle: cut back to the flight
     document.body.classList.toggle('scrolled', scrollY > 30);
     // the greeting fades as the flight begins
     $('ch-intro').querySelector('.title').style.opacity = id === 'ch-intro' ? String(1 - smooth(0.06, 0.18, p)) : '0';
@@ -539,7 +562,11 @@ function frame() {
     follow = QS.has('snap') ? 60 : since < 4 ? 0.9 + since * 0.4 : 2.6;   // a slow glide in after "Open", then follows the scroll smoothly
   }
   const f = 1 - Math.exp(-dt * follow);
+  if (snapCam) { pos.copy(tPos); look.copy(tLook); snapCam = false; }
   pos.lerp(tPos, f); look.lerp(tLook, f);
+  cutFlash = Math.max(0, cutFlash - dt / 0.7);
+  const dark = Math.max(cycleFade, cutFlash);
+  if (dark !== lastDark) { cutEl.style.opacity = dark.toFixed(3); lastDark = dark; }
   camera.position.copy(pos); camera.lookAt(look);
 
   bay.update(t, dt);
@@ -583,5 +610,5 @@ canvas.addEventListener('webglcontextrestored', () => {
 
 lanterns.burst(24, 140);   // a few already drifting high over the bay
 if (QS.get('skip')) { pos.copy(layout.hub.pos); look.copy(layout.hub.look); start(); startT -= 10000; }
-window.__bay = { scene, renderer, openLightbox, THREE, routePose };
+window.__bay = { scene, renderer, openLightbox, THREE, routePose, rest: () => ({ restT, viewIdx }) };
 syncAnimation();
