@@ -102,6 +102,14 @@ await build({
   outfile: path.join(DIST, 'app.js'), legalComments: 'none', logLevel: 'warning',
 });
 for (const f of ['index.html', 'style.css']) await fs.copyFile(path.join(ROOT, f), path.join(DIST, f));
+// the family's private note-editing page, pointed at the notes service named in content.js
+{
+  const { pathToFileURL } = await import('node:url');
+  const content = (await import(pathToFileURL(path.join(ROOT, 'content.js')).href)).default;
+  await fs.mkdir(path.join(DIST, 'edit'), { recursive: true });
+  const page = (await fs.readFile(path.join(ROOT, 'edit', 'index.html'), 'utf8')).replace('__NOTES_API__', (content.notesApi || '').replace(/\/+$/, ''));
+  await fs.writeFile(path.join(DIST, 'edit', 'index.html'), page);
+}
 // Stamp the page's code and styles with a fingerprint of their contents, so a phone that still has the
 // previous version cached can never pair a new page with old code (or the other way round).
 {

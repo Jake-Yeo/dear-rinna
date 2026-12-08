@@ -105,7 +105,7 @@ body.scrolled .scroll-hint { opacity: 0; }
 .msg-card.show { opacity: 1; transform: none; }
 .msg-swatch { display: block; width: 40px; height: 6px; border-radius: 3px; background: var(--c, var(--pink)); margin-bottom: 10px; }
 .msg-from { margin: 0 0 4px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #8a4a66; }
-.msg-text { margin: 0; font: 500 20px/1.38 var(--serif); }
+.msg-text { margin: 0; font: 500 20px/1.38 var(--serif); white-space: pre-line; }
 
 /* the ang bao and letter */
 .angbao { --open: 0; position: absolute; left: 50%; top: 18%; width: min(46vw, 190px); margin-left: calc(min(46vw, 190px) / -2); aspect-ratio: 2 / 3; perspective: 900px; transition: none; }

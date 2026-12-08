@@ -9,12 +9,14 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 // top to bottom: the rainbow, ending in the plain coconut-white base
-const COLORS = ['#c8183a', '#ef6a24', '#f4bf2a', '#4fae45', '#1d98d2', '#3e57c0', '#8e4cc2', '#ee6fa4', '#f3ecdc'];
+export const RAINBOW = ['#c8183a', '#ef6a24', '#f4bf2a', '#4fae45', '#1d98d2', '#3e57c0', '#8e4cc2', '#ee6fa4', '#f3ecdc'];
 const L = 2.5, D = 1.35, H = 0.205, GAP = 0.008;
 const NX = 24, NZ = 12;                     // particle grid per layer: along the length, across the depth
 const SUB = 6;                              // physics substeps per frame
 
-export function createKueh(canvas, { peelable = 5 } = {}) {
+export function createKueh(canvas, { peelable = 5, top = [] } = {}) {
+  // the top layers take the colours of whoever wrote them; the rest of the rainbow fills in below
+  const COLORS = [...top, ...RAINBOW.filter(c => !top.includes(c))].slice(0, 9);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'low-power' });
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.NeutralToneMapping;   // keeps the colours as bright as the real thing

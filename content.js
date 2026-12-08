@@ -16,7 +16,14 @@ export default {
   // Small line under the fireworks
   fromLine: 'With love, from all of us',
 
+  // ── Family notes ────────────────────────────────────────────────────────────
+  // The address of the notes service (the Cloudflare Worker in worker/). Once it's set, the kueh's
+  // layers come from what Jayden, Ken, Kaylyn and Jake write on their private edit pages, live.
+  // Leave it empty to use the messages written below instead.
+  notesApi: 'https://dear-rinna-notes.jake-yeo.workers.dev',
+
   // ── Layers of Love: one kueh lapis layer per message ──────────────────────
+  // (used only while notesApi is empty, or if the notes service can't be reached)
   // Add or remove entries freely. Each one becomes a layer of the cake.
   layers: [
     { from: 'Jake', message: "✏️ Mom, thank you for every packed lunch, every late-night pickup and every time you believed in me before I did. Happy birthday. I love you lots." },

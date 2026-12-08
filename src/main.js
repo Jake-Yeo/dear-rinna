@@ -11,7 +11,7 @@ import { sampleManifest } from './memories.js';
 import { createLanterns, createLanternField } from './lanterns.js';
 import { BAY } from './shore.js';
 import { createGallery } from './gallery.js';
-import { createKueh } from './kueh.js';
+import { createKueh, RAINBOW } from './kueh.js';
 
 const $ = id => document.getElementById(id);
 const clean = s => String(s ?? '').replace(/^\s*✏️\s*/u, '');
@@ -258,14 +258,30 @@ addEventListener('keydown', e => {
 });
 
 // ---------- Layers of Love: each scroll step peels one layer ----------
-const LAYER_COLORS = ['#c8183a', '#ef6a24', '#f4bf2a', '#4fae45', '#1d98d2', '#3e57c0', '#8e4cc2', '#ee6fa4', '#f3ecdc'];   // the kueh's own colours, top down
-const layers = (content.layers || []).filter(l => l && l.message);
+// Each person keeps their own colour (their place in the family order), whatever order the notes arrive in.
+let layers = (content.layers || []).filter(l => l && l.message).map((l, i) => ({ ...l, color: RAINBOW[i % RAINBOW.length] }));
+function setLayers(list) {
+  layers = list;
+  document.documentElement.style.setProperty('--layers', layers.length);
+  shownStep = -2;
+}
+// the family's notes, written on their private edit pages, fetched live from the notes service
+if (content.notesApi) {
+  const ctl = new AbortController(); setTimeout(() => ctl.abort(), 8000);
+  fetch(content.notesApi.replace(/\/+$/, '') + '/notes', { cache: 'no-store', signal: ctl.signal })
+    .then(r => (r.ok ? r.json() : null))
+    .then(d => {
+      const notes = (d?.notes || []).map((n, i) => ({ from: n.name, message: (n.message || '').trim(), color: RAINBOW[i % RAINBOW.length] })).filter(n => n.message);
+      if (notes.length && !kueh) setLayers(notes);
+    })
+    .catch(() => {});   // keep the messages from content.js
+}
 document.documentElement.style.setProperty('--layers', layers.length);
 // the kueh gets its own small renderer, made only when it's first needed so it can never hold up the opening
 let kueh = null, kuehFailed = false, kuehValue = 0;
 function getKueh() {
   if (!kueh && !kuehFailed) {
-    try { kueh = createKueh($('kueh'), { peelable: Math.min(9, Math.max(1, layers.length)) }); sizeKueh(); kueh.set(kuehValue); }
+    try { kueh = createKueh($('kueh'), { peelable: Math.min(9, Math.max(1, layers.length)), top: layers.map(l => l.color) }); sizeKueh(); kueh.set(kuehValue); }
     catch (e) { kuehFailed = true; console.error('kueh', e); }
   }
   return kueh;
@@ -284,7 +300,7 @@ function updateLayers(p) {
   const card = $('msgCard');
   if (step === 0) { card.classList.remove('show'); $('peelCount').textContent = `A kueh lapis, one layer for each of us`; return; }
   const l = layers[step - 1];
-  card.style.setProperty('--c', LAYER_COLORS[(step - 1) % LAYER_COLORS.length]);
+  card.style.setProperty('--c', l.color);
   card.querySelector('.msg-from').textContent = `From ${clean(l.from)}`;
   card.querySelector('.msg-text').textContent = clean(l.message);
   card.classList.remove('show'); void card.offsetWidth; card.classList.add('show');
