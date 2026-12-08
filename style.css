@@ -52,6 +52,8 @@ html.pixel #bay { image-rendering: pixelated; image-rendering: crisp-edges; }
 .ch { position: relative; }
 #ch-intro { height: 380vh; height: 380svh; }
 #ch-lanterns { height: 680vh; height: 680svh; }
+#ch-memories { height: calc(var(--photos, 20) * 42vh + 140vh); height: calc(var(--photos, 20) * 42svh + 140svh); }
+.mem-hint { opacity: .7; font-size: 12px; }
 #ch-layers { height: calc(var(--layers, 5) * 80vh + 140vh); height: calc(var(--layers, 5) * 80svh + 140svh); }
 #ch-letter { height: 640vh; height: 640svh; }
 #ch-finale { height: 560vh; height: 560svh; }

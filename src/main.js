@@ -10,6 +10,7 @@ import { createFireworks } from './fireworks.js';
 import { sampleManifest } from './memories.js';
 import { createLanterns, createLanternField } from './lanterns.js';
 import { BAY } from './shore.js';
+import { createGallery } from './gallery.js';
 
 const $ = id => document.getElementById(id);
 const clean = s => String(s ?? '').replace(/^\s*✏️\s*/u, '');
@@ -104,10 +105,20 @@ composer.addPass(grade);
 
 // ---------- photos ----------
 let manifest = sampleManifest();
+let gallery = null;
+// Memories: a long loop out over the bay at lantern height and back towards the SkyPark
+const MEM_PATH = new THREE.CatmullRomCurve3([[-54, 52, 2], [-62, 48, 30], [-60, 46, 64], [-44, 45, 96], [-14, 45, 116], [22, 46, 112], [46, 47, 84], [50, 48, 50], [34, 49, 24], [6, 50, 14], [-14, 48, 12]].map(p => new THREE.Vector3(...p)), false, 'centripetal');
+MEM_PATH.arcLengthDivisions = 800;
 function loadPhotoManifest() {
   fetch('photos.json', { cache: 'no-cache' })
     .then(r => r.ok ? r.json() : null)
-    .then(m => { if (m?.years?.length) manifest = m; })
+    .then(m => {
+      if (!m?.years?.length) return;
+      manifest = m;
+      gallery = createGallery(renderer, manifest, MEM_PATH);
+      document.documentElement.style.setProperty('--photos', gallery.count);
+      $('memSub').textContent = `${m.years[0].year} to ${m.years[m.years.length - 1].year}`;
+    })
     .catch(() => {});   // the sample manifest is available while photos load
 }
 
@@ -192,6 +203,10 @@ $('story').addEventListener('click', e => {
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
   const ch = chapters[activeChapter()].id;
+  if (ch === 'ch-memories' && gallery) {
+    const h = ray.intersectObjects(gallery.meshes, false)[0];
+    if (h && h.object.material.opacity > 0.3) { openLightbox(h.object.userData.yi, h.object.userData.pi); return; }
+  }
   // tap the water: send up your own lantern
   const hitW = new THREE.Vector3();
   if (ray.ray.intersectPlane(new THREE.Plane(V(0, 1, 0), 0), hitW) && hitW.distanceTo(camera.position) < 260 && (ch === 'ch-lanterns' || ray.ray.direction.y < -0.05)) {
@@ -309,14 +324,28 @@ function buildRoutes() {
   const lanFly = flight([[-36, 31, 61], [-41, 40, 44], [-48, 48, 22], [-54, 52, 2]],
                         [[-20, 31, -12], [-24, 37, -12], [-29, 41, -12], [-31, 42, -11.6]]);
   const lan = p => (p < 0.68 ? lanRise(easeIO(p / 0.68)) : lanFly(easeIO((p - 0.68) / 0.32)));
-  // 3. the messages: over the bow, then along the SkyPark's west edge, looking out over the lanterns to the city
-  const deck = flight([[-54, 52, 2], [-50, 54, 6], [-40, 52, 10], [-28, 50, 12], [-14, 48, 12]],
-                      [[-31, 42, -11.6], [-30, 38, 40], [-20, 31, 90], [-10, 27, 140], [4, 24, 180]]);
-  // 4. the letter: a long arc high over the towers and down into the Supertree Grove
-  const toGrove = flight([[-14, 48, 12], [-4, 64, 4], [14, 70, -24], [30, 40, -70], [28, 10, -98], [23, 2.3, -103]],
-                         [[4, 24, 180], [0, 30, 60], [0, 24, -12], [2, 22, -12], [4, 26, -12], [4, 29, -12]]);
+  // 3. memories: her photos hung in the sky among the lanterns; the camera visits them one by one
+  const memStartLook = V(-31, 42, -11.6), memEndLook = V(4, 24, 180);
+  const mem = p => {
+    const u = clamp01(p - (Math.sin(2 * Math.PI * p) / (2 * Math.PI)) * 0.6);   // eases in and out, never stops
+    const pos = MEM_PATH.getPointAt(u);
+    let look;
+    if (gallery && gallery.count) {
+      const f = THREE.MathUtils.clamp(gallery.focus(u), -1, gallery.count), k = Math.floor(f);
+      const A = i => (i < 0 ? memStartLook : i >= gallery.count ? memEndLook : gallery.anchors[i]);
+      look = A(k).clone().lerp(A(k + 1), smooth(0.35, 0.95, f - k));
+    } else look = MEM_PATH.getPointAt(Math.min(1, u + 0.04)).add(V(0, -2, 0));
+    look.lerp(memStartLook, 1 - smooth(0, 0.05, u)).lerp(memEndLook, smooth(0.95, 1, u));
+    return { pos, look };
+  };
+  // 4. the messages: hovering off the SkyPark's west edge, looking out over the lanterns to the city
+  const deck = flight([[-14, 48, 12], [-22, 49, 9], [-32, 51, 6], [-40, 52, 4]],
+                      [[4, 24, 180], [-4, 25, 175], [-14, 27, 170], [-22, 28, 165]]);
+  // 5. the letter: a long arc high over the towers and down into the Supertree Grove
+  const toGrove = flight([[-40, 52, 4], [-20, 64, 4], [14, 70, -24], [30, 40, -70], [28, 10, -98], [23, 2.3, -103]],
+                         [[-22, 28, 165], [0, 30, 60], [0, 24, -12], [2, 22, -12], [4, 26, -12], [4, 29, -12]]);
   const grove = flight([[23, 2.3, -103], [18, 2.2, -100], [13, 2.2, -98], [8, 2.4, -99]], [[4, 29, -12], [0, 30, -12], [-2, 30, -12], [-6, 29, -12]]);
-  // 5. the finale: up over the Gardens and MBS, the aerial over the bay from above Clifford Pier,
+  // 6. the finale: up over the Gardens and MBS, the aerial over the bay from above Clifford Pier,
   //    down onto the water facing the Merlion and the CBD skyline, then home to Merlion Park for the fireworks
   const restPos = h.pos.clone(), restLook = h.look.clone().add(V(0, 4, 0));
   const fin = flight([[8, 2.4, -99], [24, 30, -84], [30, 70, -50], [-16, 78, 60], [-20, 60, 150], [-60, 26, 116], [-94, 4, 100], [-96, 3.5, 116], restPos.clone().add(V(-1, 0.6, 2)), restPos],
@@ -324,6 +353,7 @@ function buildRoutes() {
   routes = [
     p => intro(easeIO((p - 0.16) / 0.84)),
     p => lan(p),
+    mem,
     p => deck(easeIO(p)),
     p => (p < 0.3 ? toGrove(easeIO(p / 0.3)) : grove(ease((p - 0.3) / 0.7))),
     p => fin(easeIO(p / 0.82)),
@@ -335,7 +365,7 @@ function routePose(i, p) {
 }
 
 // ---------- frame loop ----------
-let lastCh = '', lanternsWarm = false;
+let lastCh = '', lanternsWarm = false, memFocus = 0, shownPhoto = -1;
 const finCap = document.querySelector('#ch-finale .cap.top'), finEnd = document.querySelector('#ch-finale .cap.end');
 let lastNow = performance.now(), elapsed = 0, nextFw = 0, finaleShown = false;
 let ready = false, pageActive = true, contextLost = false, needsEnvironment = false;
@@ -370,6 +400,20 @@ function frame() {
     // the field: lit one by one as we glide in, lifted off the water as she scrolls through the lantern chapter
     const order = chapters.findIndex(c => c.id === 'ch-lanterns');
     field.set(ai < order ? smooth(0.3, 0.97, p) : 1, ai < order ? 0 : ai === order ? clamp01((p - 0.05) / 0.9) : 1);
+    if (gallery) {
+      gallery.visible = id === 'ch-memories' || (id === 'ch-lanterns' && p > 0.7) || (id === 'ch-layers' && p < 0.3);
+      if (id === 'ch-memories') {
+        const u = clamp01(p - (Math.sin(2 * Math.PI * p) / (2 * Math.PI)) * 0.6);
+        const f = gallery.focus(u), i = THREE.MathUtils.clamp(Math.round(f), 0, gallery.count - 1), ph = gallery.list[i];
+        memFocus = f;
+        if (i !== shownPhoto) {
+          shownPhoto = i;
+          $('memYear').textContent = ph.year;
+          $('memTitle').textContent = ph.caption || ph.title || '';
+        }
+        $('memCap').style.opacity = String(smooth(-0.5, -0.1, f) * (1 - smooth(gallery.count - 0.5, gallery.count - 0.1, f)));
+      }
+    }
     if (id === 'ch-layers') updateLayers(clamp01((p - 0.12) / 0.88));
     if (id === 'ch-letter') updateLetter(clamp01((p - 0.32) / 0.68), smooth(0.22, 0.31, p));   // the packet appears once we've landed in the grove
     // the finale's words wait until we're home at Merlion Park
@@ -399,7 +443,9 @@ function frame() {
   field.update(t, camera, renderer);
 
   grade.uniforms.time.value = t; grade.uniforms.aspect.value = camera.aspect;
+  if (gallery && gallery.visible) gallery.update(t, camera, memFocus);
   composer.render();
+  if (gallery) gallery.render(camera);
   if (!ready && !renderer.getContext().isContextLost()) {
     ready = true;
     openButton.disabled = false;
