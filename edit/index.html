@@ -88,6 +88,9 @@
   const COLORS = ['#c8183a', '#ef6a24', '#f4bf2a', '#4fae45', '#1d98d2', '#3e57c0', '#8e4cc2', '#ee6fa4', '#f3ecdc'];
   const LAYER_NAMES = ['red', 'orange', 'yellow', 'green', 'blue', 'indigo', 'purple', 'pink', 'white'];
   const key = decodeURIComponent(location.hash.slice(1));
+  // opening a different link in the same tab only changes the part after '#', which doesn't reload the
+  // page on its own, so the old person's page would stay up. Reload so the new link opens its own page.
+  addEventListener('hashchange', () => location.reload());
   const $ = id => document.getElementById(id);
   const fail = msg => { $('hello').textContent = 'Hmm.'; $('err').textContent = msg; $('err').hidden = false; $('body').hidden = true; };
   let saved = '', timer = 0, saving = false;

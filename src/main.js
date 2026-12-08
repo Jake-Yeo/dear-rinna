@@ -21,6 +21,9 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // The bay's pixel-art grid stays the same on every device.
 const QS = new URLSearchParams(location.search);
+// a reload always starts from the opening, not wherever the browser last left the page
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+if (!QS.get('ch')) scrollTo(0, 0);
 const PIXEL = true;   // pixel art is the only style now
 let CAM = QS.get('cam') ? QS.get('cam').split(',').map(Number) : null;   // testing: ?cam=x,y,z,lookX,lookY,lookZ
 window.__cam = a => { CAM = a; };
@@ -457,6 +460,7 @@ function frame() {
     if (id === 'ch-lanterns') $('lanHint').style.opacity = String(1 - smooth(0.22, 0.32, p));   // once we're looking up, there's no water to tap
     if (id === 'ch-layers') updateLayers(clamp01((p - 0.12) / 0.88));
     if (id === 'ch-letter') updateLetter(clamp01((p - 0.32) / 0.68), smooth(0.22, 0.31, p));   // the packet appears once we've landed in the grove
+    else if (ai < chapters.findIndex(c => c.id === 'ch-letter')) angbao.style.opacity = '0';   // and stays hidden while its section slides into view
     // the finale's words wait until we're home at Merlion Park
     finCap.style.opacity = id === 'ch-finale' ? String(smooth(0.74, 0.84, p)) : '';
     finEnd.style.opacity = id === 'ch-finale' ? String(smooth(0.8, 0.9, p)) : '';

@@ -25,6 +25,7 @@ TYPE    Cormorant Garamond for her name and headlines, Manrope for small caption
 html { background: var(--night); color: var(--ink); overscroll-behavior-y: none; }
 body { margin: 0; font: 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
 body.locked { overflow: hidden; height: 100vh; height: 100svh; }
+body.locked #story, body.locked #dots { visibility: hidden; }   /* nothing of the story shows behind the opening screen */
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
 button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 [hidden] { display: none !important; }
@@ -108,7 +109,7 @@ body.scrolled .scroll-hint { opacity: 0; }
 .msg-text { margin: 0; font: 500 20px/1.38 var(--serif); white-space: pre-line; }
 
 /* the ang bao and letter */
-.angbao { --open: 0; position: absolute; left: 50%; top: 18%; width: min(46vw, 190px); margin-left: calc(min(46vw, 190px) / -2); aspect-ratio: 2 / 3; perspective: 900px; transition: none; }
+.angbao { --open: 0; opacity: 0; position: absolute; left: 50%; top: 18%; width: min(46vw, 190px); margin-left: calc(min(46vw, 190px) / -2); aspect-ratio: 2 / 3; perspective: 900px; transition: none; }
 .ab-back, .ab-front { position: absolute; inset: 0; border-radius: 12px; }
 .ab-back { background: #a5121c; }
 .ab-front { background: radial-gradient(120% 70% at 50% 20%, #ef3340, #c4141f); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
