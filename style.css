@@ -59,7 +59,13 @@ html.pixel #bay { image-rendering: pixelated; image-rendering: crisp-edges; }
 #ch-finale { height: 560vh; height: 560svh; }
 .stick { position: sticky; top: 0; height: 100vh; height: 100svh; pointer-events: none; }
 .stick > * { pointer-events: auto; }
-.cap { position: absolute; left: 0; right: 0; padding: 0 22px; text-align: center; text-shadow: var(--shadow); }
+.cap { position: absolute; left: 0; right: 0; padding: 0 22px; text-align: center; text-shadow: var(--shadow); isolation: isolate; }
+/* a soft dark pool behind every caption, so the words stay readable over lanterns, lights and sky */
+.cap::before { content: ''; position: absolute; z-index: -1; left: 4%; right: 4%; top: -22px; bottom: -22px; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(3, 5, 16, .66), rgba(3, 5, 16, .38) 55%, rgba(3, 5, 16, 0)); }
+.lan-title { margin: 2px 0 0; font: italic 500 clamp(32px, 9vw, 46px)/1.05 var(--serif); color: #fff8ec; text-shadow: var(--shadow); }
+#ch-lanterns .cap-sub { font-size: 15px; color: #fff3dc; }
+#lanHint { font-size: 14px; color: #fff3dc; }
 .cap.top { top: calc(18px + var(--safe-t)); }
 .cap.bottom { bottom: calc(22px + var(--safe-b)); font-size: 13px; color: var(--soft); }
 .cap-sub { margin: 4px 0 0; font-size: 13px; color: var(--soft); }

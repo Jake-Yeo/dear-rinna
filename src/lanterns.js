@@ -69,7 +69,7 @@ export function createLanterns(scene) {
     if (count < N) geo.setDrawRange(0, ++count);
     origin[i * 3] = x; origin[i * 3 + 1] = 0; origin[i * 3 + 2] = z;
     seed[i * 4] = now + delay;
-    seed[i * 4 + 1] = 0.55 + Math.random() * 0.6;
+    seed[i * 4 + 1] = 0.95 + Math.random() * 0.8;
     seed[i * 4 + 2] = Math.random() * 6.283;
     seed[i * 4 + 3] = 0.55 + Math.random() * 0.35;
     geo.attributes.position.addUpdateRange(i * 3, 3);
@@ -138,7 +138,7 @@ export function createLanternField(scene, bay, { n = 700, camX = -30, camZ = 68 
     if (Math.hypot(x - camX, z - camZ) < 2.5) continue;                 // none sitting in the lens
     pos.push(x, 0, z);
     const lit = Math.min(1, Math.abs(d) / 60) * 0.75 + Math.random() * 0.25;   // the near ones light first
-    a.push(Math.random() * 0.92, 0.7 + Math.random() * 0.6, Math.random() * 6.283, lit);   // release, speed, phase, lit order
+    a.push(Math.pow(Math.random(), 1.4) * 0.8, 0.7 + Math.random() * 0.6, Math.random() * 6.283, lit);   // release, speed, phase, lit order
     b.push(0.42 + Math.random() * 0.3);
     k++;
   }
@@ -148,17 +148,18 @@ export function createLanternField(scene, bay, { n = 700, camX = -30, camZ = 68 
   geo.setAttribute('aSize', new THREE.Float32BufferAttribute(b, 1));
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uScale: { value: 400 }, uLit: { value: 0 }, uRise: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uScale: { value: 400 }, uLit: { value: 0 }, uRise: { value: 0 }, uDrift: { value: 0 } },
     vertexShader: `
       attribute vec4 aA; attribute float aSize;
-      uniform float uTime, uScale, uLit, uRise;
+      uniform float uTime, uScale, uLit, uRise, uDrift;
       varying float vAlpha, vFlick, vGlow;
       void main(){
         float lit = smoothstep(aA.w, aA.w + 0.06, uLit);
         if (lit <= 0.0) { vAlpha = 0.0; vFlick = 0.0; vGlow = 0.0; gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; return; }
         float up = max(0.0, uRise - aA.x);
-        float h = up * aA.y * 105.0;
+        float h = up * aA.y * 150.0;
         h = h * smoothstep(0.0, 0.03, up);                                  // ease off the water
+        h += uDrift * aA.y * smoothstep(0.0, 0.04, up);                     // and once free they keep rising on their own
         vec3 p = position;
         float ph = aA.z;
         p.y = 0.12 + sin(uTime * 1.3 + ph) * 0.04 + h;                     // bobbing on the water, then rising
@@ -180,7 +181,12 @@ export function createLanternField(scene, bay, { n = 700, camX = -30, camZ = 68 
   scene.add(pts);
   const size = new THREE.Vector2();
   return {
-    set(lit, rise) { mat.uniforms.uLit.value = lit; mat.uniforms.uRise.value = rise; },
+    set(lit, rise, dt = 0) {
+      mat.uniforms.uLit.value = lit; mat.uniforms.uRise.value = rise;
+      // released lanterns drift upwards with time too, so they never hang still if she pauses
+      const d = mat.uniforms.uDrift;
+      d.value = rise < 0.02 ? Math.max(0, d.value - dt * 20) : Math.min(70, d.value + dt * 1.1);
+    },
     update(t, camera, renderer) {
       mat.uniforms.uTime.value = t;
       mat.uniforms.uScale.value = renderer.getDrawingBufferSize(size).y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));

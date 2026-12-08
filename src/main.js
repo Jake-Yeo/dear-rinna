@@ -329,10 +329,11 @@ function buildRoutes() {
   const intro = flight([h.pos, h.pos.clone().add(V(1.5, 0.6, -1.5)), [-68, 4.5, 102], [-50, 3, 80], LOW],
                        [h.look, h.look, [-8, 18, -12], [-10, 12, -12], LOWLOOK]);
   // 2. lanterns: low on the water among them, then rising as they rise, up the towers to the SkyPark's bow
-  const lanRise = flight([LOW, [-30, 3, 67.5], [-31, 9, 67], [-33, 19, 65], [-36, 31, 61]],
-                         [LOWLOOK, [-18, 7, -12], [-18, 14, -12], [-18, 23, -12], [-20, 31, -12]]);
-  const lanFly = flight([[-36, 31, 61], [-41, 40, 44], [-48, 48, 22], [-54, 52, 2]],
-                        [[-20, 31, -12], [-24, 37, -12], [-29, 41, -12], [-31, 42, -11.6]]);
+  // rising, the camera tips its gaze up to follow the lanterns climbing past the towers
+  const lanRise = flight([LOW, [-30, 3.5, 67.5], [-31, 11, 67], [-33, 23, 65], [-36, 36, 61]],
+                         [LOWLOOK, [-18, 12, -12], [-18, 30, -12], [-19, 50, -12], [-21, 60, -12]]);
+  const lanFly = flight([[-36, 36, 61], [-41, 44, 44], [-48, 50, 22], [-54, 52, 2]],
+                        [[-21, 60, -12], [-25, 52, -12], [-29, 44, -12], [-31, 42, -11.6]]);
   const lan = p => (p < 0.68 ? lanRise(easeIO(p / 0.68)) : lanFly(easeIO((p - 0.68) / 0.32)));
   // 3. memories: her photos hung in the sky among the lanterns; the camera visits them one by one
   const memStartLook = V(-31, 42, -11.6), memEndLook = V(4, 24, 180);
@@ -409,7 +410,7 @@ function frame() {
     lanterns.setRate(id === 'ch-layers' ? 0.5 : id === 'ch-finale' ? 1.2 : 0.15);
     // the field: lit one by one as we glide in, lifted off the water as she scrolls through the lantern chapter
     const order = chapters.findIndex(c => c.id === 'ch-lanterns');
-    field.set(ai < order ? smooth(0.3, 0.97, p) : 1, ai < order ? 0 : ai === order ? clamp01((p - 0.05) / 0.9) : 1);
+    field.set(ai < order ? smooth(0.3, 0.97, p) : 1, ai < order ? 0 : ai === order ? clamp01((p - 0.04) / 0.86) : 1, dt);
     if (gallery) {
       gallery.visible = id === 'ch-memories' || (id === 'ch-lanterns' && p > 0.7) || (id === 'ch-layers' && p < 0.3);
       if (id === 'ch-memories') {
@@ -426,6 +427,7 @@ function frame() {
     }
     if (id === 'ch-memories' && p > 0.5 && !kueh) getKueh();   // set the kueh up well before it's needed
     if (id === 'ch-layers' || (id === 'ch-memories' && p > 0.9)) { const k = getKueh(); if (k) { try { k.update(dt, t); } catch (e) { kuehFailed = true; kueh = null; console.error(e); } } }
+    if (id === 'ch-lanterns') $('lanHint').style.opacity = String(1 - smooth(0.22, 0.32, p));   // once we're looking up, there's no water to tap
     if (id === 'ch-layers') updateLayers(clamp01((p - 0.12) / 0.88));
     if (id === 'ch-letter') updateLetter(clamp01((p - 0.32) / 0.68), smooth(0.22, 0.31, p));   // the packet appears once we've landed in the grove
     // the finale's words wait until we're home at Merlion Park
