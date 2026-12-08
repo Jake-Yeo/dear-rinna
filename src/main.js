@@ -11,6 +11,7 @@ import { sampleManifest } from './memories.js';
 import { createLanterns, createLanternField } from './lanterns.js';
 import { BAY } from './shore.js';
 import { createGallery } from './gallery.js';
+import { createKueh } from './kueh.js';
 
 const $ = id => document.getElementById(id);
 const clean = s => String(s ?? '').replace(/^\s*✏️\s*/u, '');
@@ -257,20 +258,20 @@ addEventListener('keydown', e => {
 });
 
 // ---------- Layers of Love: each scroll step peels one layer ----------
-const LAYER_COLORS = ['#d9587a', '#e9a15b', '#e8cf72', '#74b98d', '#5e9fcf', '#9a84cc', '#d97aa6', '#62b8ad', '#d9785a', '#a6c46a'];
+const LAYER_COLORS = ['#c8183a', '#ef6a24', '#f4bf2a', '#4fae45', '#1d98d2', '#3e57c0', '#8e4cc2', '#ee6fa4', '#f3ecdc'];   // the kueh's own colours, top down
 const layers = (content.layers || []).filter(l => l && l.message);
 document.documentElement.style.setProperty('--layers', layers.length);
-const cake = $('cake');
-const lh = Math.round(Math.min(40, Math.max(26, 240 / Math.max(1, layers.length))));
-cake.style.setProperty('--lh', lh + 'px');
-cake.replaceChildren(...layers.map((l, i) => { const d = document.createElement('div'); d.className = 'layer'; d.style.setProperty('--c', LAYER_COLORS[i % LAYER_COLORS.length]); return d; }));
+const kueh = createKueh($('kueh'), { peelable: Math.min(9, Math.max(1, layers.length)) });
+function sizeKueh() { const c = $('kueh'); kueh.resize(c.clientWidth || 300, c.clientHeight || 300); }
+sizeKueh(); addEventListener('resize', sizeKueh);
 let shownStep = -2;
 function updateLayers(p) {
   const n = layers.length;
-  const step = Math.min(n, Math.floor(p * (n + 0.6)));     // 0 = whole cake, k = k layers peeled
+  const q = Math.max(0, p * (n + 0.5) - 0.15);              // layer k peels while q goes from k to k+1
+  kueh.set(Math.min(q, n));
+  const step = Math.min(n, Math.floor(q + 0.4));             // its message appears once it's mostly off
   if (step === shownStep) return;
   shownStep = step;
-  [...cake.children].forEach((el, i) => el.classList.toggle('peeled', i < step));
   const card = $('msgCard');
   if (step === 0) { card.classList.remove('show'); $('peelCount').textContent = `A kueh lapis, one layer for each of us`; return; }
   const l = layers[step - 1];
@@ -414,6 +415,7 @@ function frame() {
         $('memCap').style.opacity = String(smooth(-0.5, -0.1, f) * (1 - smooth(gallery.count - 0.5, gallery.count - 0.1, f)));
       }
     }
+    if (id === 'ch-layers' || (id === 'ch-memories' && p > 0.97)) kueh.update(dt, t);
     if (id === 'ch-layers') updateLayers(clamp01((p - 0.12) / 0.88));
     if (id === 'ch-letter') updateLetter(clamp01((p - 0.32) / 0.68), smooth(0.22, 0.31, p));   // the packet appears once we've landed in the grove
     // the finale's words wait until we're home at Merlion Park
