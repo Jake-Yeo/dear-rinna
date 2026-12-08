@@ -403,11 +403,27 @@ function buildRoutes() {
   const toGrove = flight([[-40, 52, 4], [-20, 64, 4], [14, 70, -24], [30, 40, -70], [28, 10, -98], [23, 2.3, -103]],
                          [[-22, 28, 165], [0, 30, 60], [0, 24, -12], [2, 22, -12], [4, 26, -12], [4, 29, -12]]);
   const grove = flight([[23, 2.3, -103], [18, 2.2, -100], [13, 2.2, -98], [8, 2.4, -99]], [[4, 29, -12], [0, 30, -12], [-2, 30, -12], [-6, 29, -12]]);
-  // 6. the finale: up over the Gardens and MBS, the aerial over the bay from above Clifford Pier,
-  //    down onto the water facing the Merlion and the CBD skyline, then home to Merlion Park for the fireworks
+  // 6. the finale: up out of the grove, then one long unbroken orbit around the bay (south past MBS,
+  //    over the water with the lanterns, round past Clifford Pier) that settles home at Merlion Park.
+  //    The camera circles a point in the middle of the bay and keeps its eyes on it, so it only ever
+  //    turns one way, gently, and stays high until it's clear of the buildings on the west shore.
   const restPos = h.pos.clone(), restLook = h.look.clone().add(V(0, 4, 0));
-  const fin = flight([[8, 2.4, -99], [24, 30, -84], [30, 70, -50], [-16, 78, 60], [-20, 60, 150], [-60, 26, 116], [-94, 4, 100], [-96, 3.5, 116], restPos.clone().add(V(-1, 0.6, 2)), restPos],
-                     [[-6, 29, -12], [-4, 32, -12], [0, 30, -12], [4, 14, -24], [5, 16, -25], [-30, 18, 160], [-29, 18, 200], [-40, 16, 40], restLook, restLook]);
+  const fin = (() => {
+    const C = V(-40, 16, 60), start = V(8, 2.4, -99), startLook = V(-6, 29, -12);
+    const a0 = Math.atan2(start.z - C.z, start.x - C.x), r0 = Math.hypot(start.x - C.x, start.z - C.z);
+    let a1 = Math.atan2(restPos.z - C.z, restPos.x - C.x);
+    const r1 = Math.hypot(restPos.x - C.x, restPos.z - C.z);
+    while (a1 < a0) a1 += Math.PI * 2;          // round by the south side of the bay
+    const N = 36, P = [], L = [];
+    for (let i = 0; i <= N; i++) {
+      const s = i / N, g = smooth(0.12, 1, s);   // rise out of the trees first, then start circling
+      const a = a0 + (a1 - a0) * g, r = r1 + (r0 - r1) * (1 - g) * (1 - g);
+      const y = 2.4 + 50 * smooth(0, 0.24, s) - 50 * smooth(0.55, 1, s);
+      P.push(V(C.x + Math.cos(a) * r, y, C.z + Math.sin(a) * r));
+      L.push(startLook.clone().lerp(C, smooth(0, 0.3, s)).lerp(restLook, smooth(0.62, 1, s)));
+    }
+    return flight(P, L);
+  })();
   routes = [
     p => intro(easeIO((p - 0.16) / 0.84)),
     p => lan(p),
@@ -551,5 +567,5 @@ canvas.addEventListener('webglcontextrestored', () => {
 
 lanterns.burst(24, 140);   // a few already drifting high over the bay
 if (QS.get('skip')) { pos.copy(layout.hub.pos); look.copy(layout.hub.look); start(); startT -= 10000; }
-window.__bay = { scene, renderer, openLightbox };
+window.__bay = { scene, renderer, openLightbox, THREE, routePose };
 syncAnimation();
