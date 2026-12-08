@@ -518,7 +518,6 @@ function frame() {
       'ch-letter':   { water: 0.1, city: 0.2, insects: 1, music: 0.55 },
       'ch-finale':   { water: 0.7, city: 0.4, insects: 0.2, music: 0.5 },
     }[id] || {});
-    audio.birthday(id === 'ch-finale' && p > 0.8);
     // the field: lit one by one as we glide in, lifted off the water as she scrolls through the lantern chapter
     const order = chapters.findIndex(c => c.id === 'ch-lanterns');
     field.set(ai < order ? smooth(0.3, 0.97, p) : 1, ai < order ? 0 : ai === order ? clamp01((p - 0.04) / 0.86) : 1, dt);

@@ -1,12 +1,42 @@
 // Sound, made entirely in the browser (no audio files): a night by the bay and a little music box.
 //   · water lapping at the promenade, the low hum of the city, tropical insects in the trees,
 //     and now and then a bumboat's horn across the water
-//   · a slow music-box tune in the pentatonic scale, soft and a little old-fashioned,
-//     which turns into "Happy Birthday" at the end
+//   · a music-box arrangement of "The Moon Represents My Heart" throughout the story
 //   · fireworks: the whistle going up, then the boom, arriving late the way it does from across the bay
 //   · a soft whoosh when a lantern is let go
 // Nothing plays until she taps Open (browsers require a tap before sound).
 const NOTE = n => 440 * Math.pow(2, (n - 69) / 12);
+
+// "The Moon Represents My Heart" (月亮代表我的心), music by Weng Ching-hsi.
+// Arranged in C for music box. Each entry is [melody MIDI note, beats, optional bass MIDI note].
+// Melody reference: https://jianpu.space/zh-tw/songList/90
+const VERSE = [
+  [72, 1.5, 48], [76, 0.5], [79, 1.5], [72, 0.5],
+  [71, 1.5, 52], [76, 0.5], [79, 1.5], [79, 0.5],
+  [81, 1.5, 53], [83, 0.5], [84, 1.5], [81, 0.5],
+  [79, 3, 48], [76, 0.5], [74, 0.5],
+  [72, 1.5, 45], [72, 0.5], [72, 1], [76, 0.5], [74, 0.5],
+  [72, 1.5, 53], [72, 0.5], [72, 1], [74, 0.5], [76, 0.5],
+];
+const CADENCE = [[74, 1.5, 50], [69, 0.5], [71, 1.5, 43], [74, 0.5]];
+const BRIDGE = [
+  [76, 1.5, 48], [74, 0.5], [72, 1], [79, 1],
+  [71, 3, 52], [69, 0.5], [71, 0.5],
+  [69, 1.5, 53], [71, 0.5], [69, 1], [67, 1],
+  [76, 3, 48], [79, 1],
+  [76, 1.5, 48], [74, 0.5], [72, 1], [79, 1],
+  [71, 3, 52], [69, 0.5], [71, 0.5],
+  [72, 1.5, 53], [72, 0.5], [72, 1], [74, 0.5], [76, 0.5],
+  [74, 3, 43], [67, 1],
+];
+const TUNE = [
+  [67, 1],
+  ...VERSE, [74, 1.5, 50], [72, 0.5], [69, 1], [76, 1], [74, 3, 43], [67, 1],
+  ...VERSE, ...CADENCE, [72, 3, 48], [79, 1],
+  ...BRIDGE,
+  ...VERSE, ...CADENCE, [72, 4, 48],
+];
+const BEAT = 60 / 78;
 
 export function createAudio() {
   let ctx = null, master, music, amb, sfx, verb, started = false, muted = false;
@@ -82,29 +112,17 @@ export function createAudio() {
       o.start(time); o.stop(time + 2.8);
     }
   }
-  // "Rasa Sayang", the folk song every Singapore school sang; [semitones from C5, beats, soft bass note]
-  //   Ra-sa sa-yang, hey!  /  Ra-sa sa-yang sa-yang hey!  /  Hey, li-hat no-na ja-uh  /  Ra-sa sa-yang sa-yang hey!
-  const LINE = [[7, .5, 0], [9, .5], [12, .75], [12, .25], [14, .5, 5], [12, .5], [9, .5], [7, .5]];
-  const TUNE = [...LINE,
-                [4, .5, 0], [7, .5], [9, .5], [12, .5], [12, .5, 7], [14, .5], [12, 1],
-                ...LINE,
-                [4, .5, 0], [7, .5], [9, .5], [12, .5], [16, .5, 7], [14, .5], [12, 1.5, 0]];
-  const BASS = [0, 9 - 12, 5 - 12, 7 - 12];   // under Happy Birthday
-  // "Happy Birthday" (the tune has been in the public domain for years), in C
-  const BIRTHDAY = [[-5, .75], [-5, .25], [-3, 1], [-5, 1], [0, 1], [-1, 2], [-5, .75], [-5, .25], [-3, 1], [-5, 1], [2, 1], [0, 2],
-                    [-5, .75], [-5, .25], [7, 1], [4, 1], [0, 1], [-1, 1], [-3, 2], [5, .75], [5, .25], [4, 1], [0, 1], [2, 1], [0, 3]];
-  let nextT = 0, idx = 0, bar = 0, song = TUNE, wantBirthday = false;
-  const BEAT = 0.62;
+  let nextT = 0, idx = 0;
   function schedule() {
-    if (!ctx) return;
-    while (nextT < ctx.currentTime + 0.6) {
-      if (idx === 0) { song = wantBirthday ? BIRTHDAY : TUNE; }
-      const [n, beats, bass] = song[idx];
-      tine(nextT, 72 + n, 0.9 + Math.random() * 0.15);
-      if (song === TUNE ? bass !== undefined : idx % 4 === 0) tine(nextT, 48 + (song === TUNE ? bass : 12 + BASS[bar++ % BASS.length]), 0.45);   // a soft low note under the tune
-      nextT += beats * BEAT * (song === BIRTHDAY ? 0.95 : 1);
-      idx = (idx + 1) % song.length;
-      if (idx === 0) nextT += BEAT * 3;   // breathe between verses
+    const now = ctx.currentTime;
+    nextT = Math.max(nextT, now);
+    while (nextT < now + 0.6) {
+      const [note, beats, bass] = TUNE[idx];
+      tine(nextT, note, 0.9 + Math.random() * 0.15);
+      if (bass !== undefined) tine(nextT, bass, 0.45);
+      nextT += beats * BEAT;
+      idx = (idx + 1) % TUNE.length;
+      if (idx === 0) nextT += BEAT * 1.5;
     }
   }
 
@@ -187,7 +205,6 @@ export function createAudio() {
     },
     // how the soundscape should sit in each part of the story
     setMood(m) { mood = { ...mood, ...m }; },
-    birthday(on) { wantBirthday = on; },
     launch, burst, whoosh,
     update() {
       if (!ctx || ctx.state !== 'running') return;
