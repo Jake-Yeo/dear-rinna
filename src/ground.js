@@ -32,7 +32,7 @@ function paint() {
   }
   // pavements round the buildings: a lighter band along every wall
   g.lineJoin = 'round';
-  g.strokeStyle = '#1c1b20'; g.lineWidth = px(2.2);
+  g.strokeStyle = '#151418'; g.lineWidth = px(2.2);
   for (const b of localBuildings) { poly(pairs(b[4])); g.stroke(); }
   // contact shadows: the ground darkens softly where it meets every building (light can't reach into the corner)
   const footprint = document.createElement('canvas');
@@ -51,7 +51,7 @@ function paint() {
   g.drawImage(footprint,0,0);g.restore();
   // footpaths, promenades and plazas (from the map, when it has them)
   for (const [kind, w, flat] of landscape.paths) {
-    g.strokeStyle = kind === 1 ? '#3a3636' : '#302f35'; g.lineWidth = px(w); g.lineCap = 'round';
+    g.strokeStyle = kind === 1 ? '#17161a' : '#151519'; g.lineWidth = px(w); g.lineCap = 'round';   // granite, barely lighter than the paving: at night the lamps' pools are what show a path
     poly(pairs(flat), false); g.stroke();
   }
   // the roads: kerb, asphalt, then the lane lines
@@ -99,15 +99,38 @@ function paint() {
     gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(0.45, `rgba(${rgb},${a * 0.45})`); gr.addColorStop(1, `rgba(${rgb},0)`);
     lighting.fillStyle = gr; lighting.fillRect(u - R, v - R, R * 2, R * 2);
   };
+  // (the street and promenade lamps' pools on the ground are computed exactly in the shader, from LAMPS below;
+  // painted at this map's 1.75 m a pixel they only smeared into blotches. They're painted into a separate layer
+  // used to wash the building walls.)
+  const wallCanvas = document.createElement('canvas'); wallCanvas.width = wallCanvas.height = N;
+  const wallLight = wallCanvas.getContext('2d'); wallLight.fillStyle = '#000'; wallLight.fillRect(0, 0, N, N); wallLight.globalCompositeOperation = 'lighter';
+  const wallGlow = (x, z, r, rgb, a) => {
+    const [u, v] = P(x, z), R = px(r), gr = wallLight.createRadialGradient(u, v, 0, u, v, R);
+    gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(0.45, `rgba(${rgb},${a * 0.45})`); gr.addColorStop(1, `rgba(${rgb},0)`);
+    wallLight.fillStyle = gr; wallLight.fillRect(u - R, v - R, R * 2, R * 2);
+  };
+  const lampList = [];
   for (const {x,z,angle,cls} of streetNetwork().lamps) {
     const armX=Math.cos(angle), armZ=-Math.sin(angle);
     const rgb=cls===0?'255,179,109':'245,217,180';
-    glow(x+armX*.6,z+armZ*.6,4.5,rgb,.40);
-    glow(x+armX*.95,z+armZ*.95,1.7,rgb,.19);
+    wallGlow(x+armX*.6,z+armZ*.6,4.5,rgb,.40);
+    lampList.push([x+armX*.6, z+armZ*.6, cls===0?1.1:0.9, 1.35]);
   }
-  // (pools tight round each post: the painted map is too coarse for more than a hint of each, and the nearby lamps
-  // are lit for real in the shader, so a wide glow here only smears the pools into a continuous band)
-  for (const [x,z] of promenadeLamps) glow(x,z, 1.5, '255,214,165', 0.26);
+  for (const [x,z] of promenadeLamps) { wallGlow(x,z, 2.9, '255,222,181', 0.32); lampList.push([x, z, 1.0, 0.6]); }
+  // the lamps in a grid, one per 2-unit cell, for the shader to find the few near each spot of ground
+  const G = SPAN / 2, grid = new Float32Array(G * G * 4);
+  for (const [x, z, k, hh] of lampList) {
+    const i = Math.floor((x - X0) / 2), j = Math.floor((z - Z0) / 2);
+    if (i < 0 || j < 0 || i >= G || j >= G) continue;
+    let o = (j * G + i) * 4;
+    if (grid[o + 2] > 0) {   // taken: use a free neighbour, the shader searches round each cell anyway
+      const free = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]].map(([a,b]) => ((j+b) * G + (i+a)) * 4).find(q => q >= 0 && q < grid.length && grid[q + 2] === 0);
+      if (free === undefined) continue; o = free;
+    }
+    grid.set([x, z, k, hh], o);
+  }
+  LAMPS = new THREE.DataTexture(grid, G, G, THREE.RGBAFormat, THREE.FloatType);
+  LAMPS.minFilter = LAMPS.magFilter = THREE.NearestFilter; LAMPS.needsUpdate = true;
   for (const [x,z,h] of MAP.marks.supertrees) {
     for(let j=0;j<3;j++) {
       const a=j*Math.PI*2/3;
@@ -128,7 +151,7 @@ function paint() {
       for(let k=0;k<count;k++) {
         if ((seed*13+j*7+k*19)%11<4) continue;
         const t=(k+.5)/count;
-        glow(ax+(bx-ax)*t,az+(bz-az)*t,1.3,tint,.14);
+        wallGlow(ax+(bx-ax)*t,az+(bz-az)*t,1.3,tint,.14);
       }
     }
   }
@@ -139,6 +162,11 @@ function paint() {
   const lc = document.createElement('canvas'); lc.width = lc.height = N / 2;
   const lx = lc.getContext('2d'); lx.fillStyle = '#000'; lx.fillRect(0, 0, N / 2, N / 2);
   lx.drawImage(lightCanvas, 0, 0, N / 2, N / 2);
+  lx.globalCompositeOperation = 'lighter'; lx.drawImage(wallCanvas, 0, 0, N / 2, N / 2);
+  // and the same without the lamp pools, for the ground itself
+  const gc_ = document.createElement('canvas'); gc_.width = gc_.height = N / 2;
+  const gx_ = gc_.getContext('2d'); gx_.fillStyle = '#000'; gx_.fillRect(0, 0, N / 2, N / 2); gx_.drawImage(lightCanvas, 0, 0, N / 2, N / 2);
+  GROUND_LIGHT = new THREE.CanvasTexture(gc_); GROUND_LIGHT.flipY = false; GROUND_LIGHT.colorSpace = THREE.SRGBColorSpace;
   LIGHT = new THREE.CanvasTexture(lc); LIGHT.flipY = false; LIGHT.colorSpace = THREE.SRGBColorSpace;
   // how built-up each spot is: footprints, blurred, so narrow streets between big blocks read as enclosed
   const dc = document.createElement('canvas'); dc.width = dc.height = N / 8;
@@ -198,7 +226,22 @@ export function groundMaterial() {
       #include <shadowmap_pars_fragment>
       #include <shadowmask_pars_fragment>
       ${pointIrradiance}
-      uniform sampler2D map, scans, districts, edges, lampMap; uniform vec3 region;
+      uniform sampler2D map, scans, districts, edges, lampMap, lampGrid; uniform vec3 region;
+      // the pools of light under the street and promenade lamps, worked out exactly: each lamp lights the ground
+      // in proportion to cos(angle)/distance², so a tight bright pool under it fading smoothly out
+      vec3 lampPools(vec2 p) {
+        vec2 c = floor((p - region.xy) / 2.);
+        vec3 s = vec3(0.);
+        for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++) {
+          vec4 L = texture2D(lampGrid, (c + vec2(dx, dy) + .5) / ${(SPAN/2).toFixed(1)});
+          if (L.z <= 0.) continue;
+          vec2 d = p - L.xy; float hh = L.w * L.w;
+          float e = pow(hh / (hh + dot(d, d)), 1.5);
+          vec3 tint = L.w > 1. ? vec3(1., .66, .36) : vec3(1., .82, .6);
+          s += tint * L.z * e;
+        }
+        return s;
+      }
       varying vec3 vW;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
       float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
@@ -214,7 +257,8 @@ export function groundMaterial() {
         vec3 cover = texture2D(edges, uv).rgb;
         vec3 cw = max(fwidth(cover), vec3(1e-4));
         vec3 cut = clamp((cover - .5) / cw * .75 + .5, 0., 1.) * inside;
-        vec3 lamp = texture2D(lampMap, uv).rgb;
+        vec3 pools = inside > 0. ? lampPools(vW.xz) : vec3(0.);
+        vec3 lamp = texture2D(lampMap, uv).rgb + pools * .12;   // (roads, kerbs and grass are dark: a pool lifts them less)
         col = mix(col, vec3(.0068, .0068, .0083) + lamp, cut.g);    // kerb
         col = mix(col, vec3(.0034, .0034, .0040) + lamp, cut.b);    // asphalt
         col = mix(col, vec3(.0068, .0148, .0070) + lamp * vec3(.95, 1.05, .8), cut.r);    // grass
@@ -245,8 +289,21 @@ export function groundMaterial() {
         float gl = dot(grassCol, vec3(.3, .55, .15));
         grassCol = mix(grassCol, vec3(gl) * vec3(.85, .95, 1.1), .2) * turf;
         col = mix(col * (.69 + .57 * tile.g), grassCol, lawn);
-        // lamp light falling on grass: warm, and only then visibly green
-        col += pointIrradiance(vW,vec3(0.,1.,0.)) * mix(vec3(.11,.095,.08), vec3(.05,.058,.03) * turf, lawn);
+        // Paving: the same granite slabs as the Merlion's plaza, drawn here at full sharpness (the painted map only
+        // says where paving is, and how far into a building's shadow). Staggered 1.3 m × 0.9 m slabs, each its own
+        // shade, open joints between them, the stone's grain within; lit by moonlight and the lamps' exact pools.
+        float hard = (1. - max(max(cut.r, cut.g), cut.b)) * inside;
+        vec2 st = vW.xz * vec2(4., 6.); st.x += .5 * mod(floor(st.y), 2.);
+        vec2 sfw = max(fwidth(st), vec2(1e-4));
+        vec2 ln = abs(fract(st + .5) - .5) / sfw;
+        vec2 sl = floor(st);
+        float tiny = smoothstep(.18, .4, max(sfw.x, sfw.y));          // slabs under a few pixels: show their average
+        float tone = mix(.84 + .24 * fract(sin(dot(sl, vec2(12.9898, 78.233))) * 43758.5453), .96, tiny);
+        float jointK = mix(mix(.42, 1., smoothstep(0., 1.4, min(ln.x, ln.y))), .86, tiny);
+        vec3 granite = vec3(.36, .34, .31) * tone * (.7 + .45 * tile.g) * jointK;
+        float contact = clamp(dot(painted, vec3(.3, .55, .15)) / .0058, .3, 1.15);   // darker into the corners by buildings
+        vec3 paved = granite * (vec3(.016, .018, .024) * contact * mix(.55, 1., sh) + pools * .75 + texture2D(lampMap, uv).rgb);
+        col = mix(col, paved, hard);
         gl_FragColor = vec4(col, 1.);
         #include <fog_fragment>
         #include <tonemapping_fragment>
@@ -258,13 +315,13 @@ export function groundMaterial() {
   districts.colorSpace = THREE.SRGBColorSpace;
   m.uniforms.districts = {value:districts};
   m.uniforms.scans = { value: surfaceTexture('ground-scans') };
-  m.uniforms.edges = { value: null }; m.uniforms.lampMap = { value: null };
-  m.onBeforeRender = () => { if (!m.uniforms.edges.value && EDGES) { m.uniforms.edges.value = EDGES; m.uniforms.lampMap.value = LIGHT; } };
+  m.uniforms.edges = { value: null }; m.uniforms.lampMap = { value: null }; m.uniforms.lampGrid = { value: null };
+  m.onBeforeRender = () => { if (!m.uniforms.edges.value && EDGES) { m.uniforms.edges.value = EDGES; m.uniforms.lampMap.value = GROUND_LIGHT; m.uniforms.lampGrid.value = LAMPS; } };
   m.userData.shadows = true;
   return m;
 }
 
-let painted = null, EDGES = null, LIGHT = null, DENSITY = null, HEIGHTS = null;
+let painted = null, EDGES = null, LIGHT = null, LAMPS = null, GROUND_LIGHT = null, DENSITY = null, HEIGHTS = null;
 export function groundTexture() { return painted || (painted = paint()); }
 // for the facades: the street light and the built-up map, and where they sit in the world (x0, z0, span)
 export function cityMaps() { groundTexture(); return { light: LIGHT, density: DENSITY, heights: HEIGHTS, region: new THREE.Vector3(X0, Z0, SPAN) }; }

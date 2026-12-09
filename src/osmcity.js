@@ -10,6 +10,7 @@ import { terrainMetres } from './relief.js';
 import { cityMaps } from './ground.js';
 import { lauPaSat } from './laupasat.js';
 import { isCivic, isPier } from './civic.js';
+import { isShophouse } from './shophouses.js';
 import MAP from './data/marina.json';
 
 export { MAP };
@@ -138,7 +139,7 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
       let cx = 0, cz = 0; for (const [px, pz] of out) { cx += px; cz += pz; } cx /= out.length; cz /= out.length;
       if (Math.hypot(cx + 38.45, cz - 223.1) < 1.2 && out.length > 8) continue;
     }
-    if (isCivic(kind, out) || isPier(kind, out)) continue;                                // City Hall and the Supreme Court: stone, in civic.js
+    if (isCivic(kind, out) || isPier(kind, out) || (base < 0.1 && isShophouse(kind, out, top))) continue;                                // City Hall and the Supreme Court: stone, in civic.js
     const hs = (holes || []).map(h => { const p = ring(h); if (area(p) > 0) p.reverse(); return p; });
     const terrain = terrainMetres(out[0][0], out[0][1]) / MAP.S;
     const y0 = LAND_Y + terrain + base - 0.05, y1 = LAND_Y + terrain + top;

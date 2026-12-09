@@ -1,0 +1,130 @@
+// Visual check before every deploy: renders every tour stop and the close-ups that have gone wrong before, at a
+// desktop and a phone size, into checks/, with one contact sheet (checks/sheet.png) to look over as a whole.
+// It also hunts for flicker (z-fighting): each view is rendered twice with the camera nudged a few centimetres;
+// a steady scene barely changes, while two surfaces fighting for the same pixels flip in patches. Views whose
+// difference is patchy are listed at the end, with a diff image beside them.
+//
+//   npm run build && npm run check            (all views)
+//   npm run check -- padang pool              (only views whose name contains one of these words)
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium } from 'playwright-core';
+import sharp from 'sharp';
+
+const ROOT = path.resolve('dist'), OUT = path.resolve('checks');
+const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+// [name, camera [x,y,z, lookX,lookY,lookZ]]: the finale's stops first, then the problem spots
+const VIEWS = [
+  ['merlion', [-8.4, 1.25, 141.6, -19, 2.2, 119]],
+  ['supertrees', [-1.3, 6.3, -103, 5.7, 12, -64]],
+  ['supertrees-close', [3, 2.5, -98, 4, 5, -90]],
+  ['artscience-lotus', [-52.5, 5, 60, 0, 22, -12]],
+  ['lotus-above', [-18, 20, 62, -55, 0, 28]],
+  ['flyer-mbs', [-174.4, 14, -11.7, -10, 30, -14]],
+  ['flyer', [-90, 12, -5, -140, 20, -12]],
+  ['durians', [-102.7, 14, 162, 0, 24, -12]],
+  ['durians-close', [-40, 9, 168, -65, 3, 146]],
+  ['clifford-pier', [34.6, 6, 106.8, 55.2, 4, 131.3]],
+  ['clifford-pier-close', [44, 3.2, 120, 56, 1.4, 133]],
+  ['boat-quay', [-4.6, 10, 225, 30, 5, 245]],
+  ['lau-pa-sat', [165.4, 11, 173.8, 146.3, 4, 162.8]],
+  ['lau-pa-sat-side', [162, 6, 168, 170, 3, 152]],
+  ['padang', [-54.3, 7, 190.5, -48, 6, 226]],
+  ['padang-supreme-court', [-50, 3, 208, -42, 3.2, 222]],
+  ['padang-left', [-62, 6, 205, -88, 4, 228]],
+  ['infinity-pool', [-3, 42.1, -9.3, 60, 37, 140]],
+  ['skypark-island', [-35.5, 42.9, -11.8, -200, 22, 400]],
+  ['skypark-above', [-60, 70, 40, -10, 40, -12]],
+  ['mbs-towers', [-4, 6, 20, -6, 22, -20]],
+  ['offices', [140, 5, 150, 160, 12, 175]],
+  ['bay-above', [-30, 64, 200, 0, 30, -12]],
+  ['sky-up', [0, 5, 100, 10, 60, 40]],
+];
+const SIZES = [['desk', 900, 600, 1], ['phone', 390, 844, 2]];
+
+const only = process.argv.slice(2);
+const views = only.length ? VIEWS.filter(([n]) => only.some(w => n.includes(w))) : VIEWS;
+
+// a tiny static server for dist/
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.mp3': 'audio/mpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const server = http.createServer((req, res) => {
+  let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (p.endsWith('/')) p += 'index.html';
+  const f = path.join(ROOT, p);
+  if (!f.startsWith(ROOT) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'content-type': types[path.extname(f)] || 'application/octet-stream' });
+  fs.createReadStream(f).pipe(res);
+});
+await new Promise(r => server.listen(0, r));
+const base = `http://localhost:${server.address().port}/`;
+
+fs.rmSync(OUT, { recursive: true, force: true }); fs.mkdirSync(OUT, { recursive: true });
+const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
+const errors = [], flicker = [], shots = [];
+
+const settle = async (page, cam) => {
+  for (let i = 0; i < 3; i++) { await page.evaluate(c => window.__cam(c), cam); await page.waitForTimeout(700); }
+};
+// fraction of the frame that changed a lot between two renders, and how clumped that change is
+async function compare(a, b, diffFile) {
+  const A = await sharp(a).greyscale().raw().toBuffer({ resolveWithObject: true });
+  const B = await sharp(b).greyscale().raw().toBuffer();
+  const { width: w, height: h } = A.info, d = Buffer.alloc(w * h);
+  let big = 0;
+  for (let i = 0; i < w * h; i++) { const v = Math.abs(A.data[i] - B[i]); d[i] = v > 45 ? 255 : 0; if (v > 45) big++; }
+  // patches: 16px blocks where over a third of the pixels flipped (edges moving by a pixel never fill a block)
+  let patches = 0;
+  for (let by = 0; by + 16 <= h; by += 16) for (let bx = 0; bx + 16 <= w; bx += 16) {
+    let c = 0; for (let y = by; y < by + 16; y++) for (let x = bx; x < bx + 16; x++) if (d[y * w + x]) c++;
+    if (c > 85) patches++;
+  }
+  await sharp(d, { raw: { width: w, height: h, channels: 1 } }).png().toFile(diffFile);
+  return { big: big / (w * h), patches };
+}
+
+for (const [size, W, H, dpr] of SIZES) {
+  const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: dpr });
+  page.on('pageerror', e => errors.push(`${size}: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error') errors.push(`${size}: ${m.text().slice(0, 300)}`); });
+  await page.goto(`${base}?skip=1&clean=1&snap=1&cam=${views[0][1].join(',')}`);
+  await page.waitForFunction(() => window.__cam && window.__bay, null, { timeout: 120000 });
+  await page.waitForTimeout(15000);   // models, photos and textures finish streaming in
+  await page.evaluate(() => { window.__freeze = true; });   // time stands still: water, traffic and lanterns hold, so only real flicker differs
+  for (const [name, cam] of views) {
+    await settle(page, cam);
+    const file = path.join(OUT, `${name}-${size}.png`);
+    await page.screenshot({ path: file });
+    shots.push([`${name} (${size})`, file]);
+    if (size === 'desk') {   // the flicker test: the same view, nudged 4 cm sideways and up
+      const nudged = cam.slice(); nudged[0] += 0.008; nudged[1] += 0.004;
+      await settle(page, nudged);
+      const f2 = path.join(OUT, `${name}-nudged.png`);
+      await page.screenshot({ path: f2 });
+      const r = await compare(file, f2, path.join(OUT, `${name}-flicker.png`));
+      if (r.patches >= 3) flicker.push(`${name}: ${r.patches} patches flipped (${(r.big * 100).toFixed(2)}% of pixels) → checks/${name}-flicker.png`);
+      fs.rmSync(f2);
+    }
+    process.stdout.write('.');
+  }
+  await page.close();
+}
+await browser.close(); server.close();
+
+// contact sheet: every shot as a labelled thumbnail
+const TW = 300, cells = [];
+for (const [label, file] of shots) {
+  const img = sharp(file).resize({ width: TW, height: 300, fit: 'contain', background: '#000' });
+  const svg = Buffer.from(`<svg width="${TW}" height="300"><rect width="${TW}" height="20" fill="#000a"/><text x="6" y="14" font-family="Helvetica" font-size="12" fill="#fff">${label}</text></svg>`);
+  cells.push(await img.composite([{ input: svg, top: 0, left: 0 }]).png().toBuffer());
+}
+const cols = 6, rows = Math.ceil(cells.length / cols);
+await sharp({ create: { width: cols * TW, height: rows * 300, channels: 3, background: '#111' } })
+  .composite(cells.map((input, i) => ({ input, left: (i % cols) * TW, top: Math.floor(i / cols) * 300 })))
+  .png().toFile(path.join(OUT, 'sheet.png'));
+
+console.log(`\n${shots.length} shots in checks/ (contact sheet: checks/sheet.png)`);
+console.log(errors.length ? `\nERRORS:\n${[...new Set(errors)].join('\n')}` : '\nno console errors');
+console.log(flicker.length ? `\nPOSSIBLE FLICKER:\n${flicker.join('\n')}` : 'no flicker found');
+process.exit(errors.length || flicker.length ? 1 : 0);

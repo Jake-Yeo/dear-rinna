@@ -8,3 +8,5 @@ worker/node_modules/
 data/marina-bay-osm.json
 data/marina-bay-roads.json
 data/singapore-far.json
+checks/
+checks.log

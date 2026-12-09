@@ -67,9 +67,12 @@ function trunkMaterial(y0) {
         col = mix(col, mix(vec3(.6,.16,.38), vec3(.65,.5,.12), step(.985, L2.y)), fl);
         // the uplights: magenta from the spots at the foot, strongest on their side and low down; a little
         // spill back down from the lit canopy above; cool moonlight on everything
-        float up = exp(-y * 2.2) * (.7 + .3 * cos(ang * 3.)) + .25 * smoothstep(.75, 1., y);
-        vec3 wash = tint * up;
-        col = col * (.55 + 2.2 * up * vec3(1., .55, 1.05)) + wash * .05 * (.4 + shape) + vec3(.004,.006,.012);
+        // (from photos: the whole trunk is washed in the tree's colour, brightest at the foot, never dark up top)
+        float up = (.45 + exp(-y * 1.8)) * (.75 + .25 * cos(ang * 3.)) + .35 * smoothstep(.75, 1., y);
+        col = col * (.35 + 2.6 * up * tint) + tint * .05 * up * (.4 + shape) + vec3(.004,.006,.012);
+        // the small lights threaded through the planting: sharp points, fading out (not to grey) with distance
+        float fairy = step(.982, fract(L1.y * 91.7)) * (1. - smoothstep(.05, .13, L1.x)) * detail;
+        col += fairy * mix(vec3(1.4, 1.3, 1.1), tint * 1.6, .4);
         col *= .85 + .15 * clamp(dot(vN, normalize(vec3(.3, .2, 1.))), 0., 1.);
         gl_FragColor = vec4(col, 1.);
         #include <colorspace_fragment>
@@ -85,7 +88,8 @@ function supertree(H, R, mats) {
   const g = new THREE.Group();
   const y0 = 0.8 * H, ri = 0.62;                 // where the canopy starts, and its inner ring
   const prof = [[0.46, 0], [0.38, 0.12 * H], [0.29, 0.42 * H], [0.32, 0.62 * H], [0.44, 0.74 * H], [ri * 0.9, y0]].map(([a, b]) => new THREE.Vector2(a, b));
-  g.add(new THREE.Mesh(new THREE.LatheGeometry(prof, 32), trunkMaterial(y0)));
+  mats.trunk = trunkMaterial(y0);
+  g.add(new THREE.Mesh(new THREE.LatheGeometry(prof, 32), mats.trunk));
   const rAt = y => { for (let i = 1; i < prof.length; i++) if (y <= prof[i].y) { const a = prof[i - 1], b = prof[i]; return a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y); } return ri; };
   const steel = [], web = [], fine = [];
   // a thin straight member between two points
@@ -97,7 +101,8 @@ function supertree(H, R, mats) {
   let seed = Math.round(H * 2753);
   const random = () => ((seed = seed * 16807 % 2147483647) / 2147483647);
   // the light a leaf gets: the magenta uplights at the foot of the trunk, fading with height, and moonlight
-  const uplit = (y, out) => { const u = Math.exp(-(y / y0) * 2.2); out.r = out.r * (0.45 + 1.5 * u) + 0.05 * u; out.g = out.g * (0.45 + 0.55 * u); out.b = out.b * (0.45 + 1.7 * u) + 0.06 * u; return out; };
+  // (white here: the tree's colour is the leaf material's colour, so the light show can change it)
+  const uplit = (y, out) => out.multiplyScalar(0.4 + 1.3 * (0.45 + Math.exp(-(y / y0) * 1.8)));
   function leaf(root, dir, len, w, droop, hue, sat, lum) {
     // a leaf in four segments along its midrib: narrow at the stalk, widest past the middle, drooping to a point
     const [x, y, z] = root, [dx, dy, dz] = dir, sx = -dz, sz = dx;
@@ -145,7 +150,7 @@ function supertree(H, R, mats) {
   const leafGeo=new THREE.BufferGeometry();
   leafGeo.setAttribute('position',new THREE.Float32BufferAttribute(leaves,3));
   leafGeo.setAttribute('color',new THREE.Float32BufferAttribute(foliage,3));
-  g.add(new THREE.Mesh(leafGeo,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})));
+  g.add(new THREE.Mesh(leafGeo,mats.leaf));
   const bed = new THREE.CylinderGeometry(bedRadius,bedRadius+.025,.11,48);
   bed.translate(0,.055,0);
   g.add(new THREE.Mesh(bed,new THREE.MeshStandardMaterial({color:'#4c4538',roughness:.86,emissive:'#27231b'})));
@@ -197,18 +202,39 @@ function supertree(H, R, mats) {
   for (let i = 0; i < pa.count; i++) {
     const y = pa.getY(i) / H;
     const up = Math.exp(-y * 3.2) + 0.85 * Math.max(0, (y - 0.78) / 0.22);
-    c.setRGB(0.1 + 0.2 * up, 0.065 + 0.04 * up, 0.06 + 0.2 * up);   // dark rusty steel, coloured where the uplights and LEDs reach
+    c.setRGB(0.07 + 0.05 * up, 0.06 + 0.04 * up, 0.065 + 0.05 * up);   // dark steel: in photos the frame is a silhouette against the lit bowl
     col.set([c.r, c.g, c.b], i * 3);
   }
   sg.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.add(new THREE.Mesh(sg, mat));
   }
+  for (let i = 0; i < 144; i++) { const q = branch((i / 144) * Math.PI * 2, 0.97 + 0.03 * Math.sin(i * 1.7)); lights.push(q.x, q.y + 0.02, q.z); }
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lights, 3));
   g.add(new THREE.Points(lg, mats.lights));
   // the glow inside the canopy at night: light filling the bowl of branches, not a solid surface
   const glow = new THREE.LatheGeometry([0, 0.2, 0.45, 0.7, 0.9, 1].map(u => { const q = branch(0, u); return new THREE.Vector2(Math.hypot(q.x, q.z) * 0.97, q.y - 0.05); }), 40);
   g.add(new THREE.Mesh(glow, mats.membrane));
   return g;
+}
+
+// Each tree keeps its own colour, as in photos of the grove at night: blue, violet, green, pink, cyan.
+const HUES = [0.62, 0.77, 0.37, 0.9, 0.53, 0.7, 0.42];
+const WHITE = new THREE.Color(1, 1, 1);
+// The light inside the canopy, seen from below: near white over the hub, the tree's colour further out, fading
+// before the rim, with the branches' rays in it (the lathe's v runs from the hub to the rim).
+function bowlMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { tint: { value: new THREE.Color('#8060ff') } },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: `uniform vec3 tint; varying vec2 vUv;
+      void main(){
+        float v = vUv.y, core = exp(-v * 3.2);
+        vec3 c = mix(tint, vec3(1.), core * .6) * (.3 + .55 * core) * (1. - .85 * smoothstep(.45, 1., v));
+        c *= .55 + .45 * pow(abs(cos(vUv.x * 3.14159 * 24.)), 4.);   // brighter streaks along each branch
+        gl_FragColor = vec4(c * .45, 1.);
+      }`,
+  });
 }
 
 export function createGrove(scene) {
@@ -218,15 +244,16 @@ export function createGrove(scene) {
   trees.forEach(([x, z, H, r], i) => {
     const R = Math.max(r * 1.05, H * 0.21);
     const mats = {
-      steel: new THREE.MeshStandardMaterial({ vertexColors: true, color: '#7a5a5a', roughness: 0.55, metalness: 0.55, emissive: '#c060c0', emissiveIntensity: 0.05, envMapIntensity: 0.6 }),
-      // the canopy's members carry the LED light show, so they glow in its colour
-      canopy: new THREE.MeshStandardMaterial({ vertexColors: true, color: '#7a5a5a', roughness: 0.5, metalness: 0.4, emissive: '#c060c0', emissiveIntensity: 0.32 }),
-      membrane: new THREE.MeshBasicMaterial({ color: '#5a2066', transparent: true, opacity: 0.045, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
-      lights: new THREE.PointsMaterial({ color: '#e070d0', size: 0.09, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
+      steel: new THREE.MeshStandardMaterial({ vertexColors: true, color: '#5a5052', roughness: 0.55, metalness: 0.55, emissive: '#c060c0', emissiveIntensity: 0.025, envMapIntensity: 0.5 }),
+      // the canopy's branches: dark against the light inside the bowl, catching only a rim of its colour
+      canopy: new THREE.MeshStandardMaterial({ vertexColors: true, color: '#5a5052', roughness: 0.5, metalness: 0.4, emissive: '#c060c0', emissiveIntensity: 0.04 }),
+      membrane: bowlMaterial(),
+      leaf: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
+      lights: new THREE.PointsMaterial({ color: '#e070d0', size: 0.11, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
     };
     const t = supertree(H, R, mats);
     t.position.set(x, LAND_Y, z); root.add(t);
-    all.push({ mats, phase: i * 0.83, H, x, z });
+    all.push({ mats, phase: i * 0.83, hue: HUES[i % HUES.length], H, x, z });
   });
   // the 50 m tree has a restaurant in its canopy: a warm lit drum at the top
   const tallest = all.reduce((a, b) => (b.H > a.H ? b : a), all[0]);
@@ -294,12 +321,14 @@ export function createGrove(scene) {
     root,
     update(t) {
       // a slow light show: each canopy drifting between magenta, violet and blue, out of step with its neighbours
-      for (const { mats, phase } of all) {
-        const h = (0.83 + 0.09 * Math.sin(t * 0.11 + phase) + 1) % 1, l = 0.6 + 0.08 * Math.sin(t * 0.5 + phase * 2);
-        mats.canopy.emissive.setHSL(h, 0.75, l * 0.55);
+      for (const { mats, phase, hue } of all) {
+        const h = (hue + 0.035 * Math.sin(t * 0.11 + phase) + 1) % 1, l = 0.92 + 0.08 * Math.sin(t * 0.5 + phase * 2);
+        mats.canopy.emissive.setHSL(h, 0.8, 0.5);
         mats.steel.emissive.setHSL(h, 0.8, 0.5);
-        mats.lights.color.setHSL(h, 0.9, 0.62);
-        mats.membrane.color.setHSL(h, 0.8, 0.2);
+        mats.lights.color.setHSL(h, 0.55, 0.8);
+        mats.membrane.uniforms.tint.value.setHSL(h, 0.85, 0.5).multiplyScalar(l);
+        mats.trunk.uniforms.tint.value.setHSL(h, 0.8, 0.55);
+        mats.leaf.color.setHSL(h, 0.7, 0.5).lerp(WHITE, 0.25).multiplyScalar(1.7);
       }
     },
   };

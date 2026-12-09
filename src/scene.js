@@ -10,6 +10,7 @@ import landscape from './data/landscape.json';
 import { createShore, createForeground } from './shore.js';
 import { makeMBS as buildMBS } from './mbs.js';
 import { makeOsmCity, MAP } from './osmcity.js';
+import { boatQuay } from './shophouses.js';
 import { createGrove } from './supertrees.js';
 import { createTraffic } from './traffic.js';
 import { localLights } from './local-lights.js';
@@ -103,10 +104,19 @@ function makeSky() {
         c += vec3(0.55,0.54,0.5) * disc * (1. - cov*0.75);
         c += vec3(0.04,0.04,0.036) * pow(m, 400.) * (1. - cov*0.4) + vec3(0.008,0.008,0.007) * pow(m, 30.) * (0.5 + cov);
         // a few stars in the clear patches high up
-        if (y > 0.35) {
-          vec2 sp = floor(d.xz / (y + 0.2) * 260.);
-          float st = step(0.9985, h(sp)) * smoothstep(0.35, 0.8, y) * (1. - cov);
-          c += vec3(st) * 0.25 * (0.6 + 0.4*sin(time*2. + h(sp+3.)*40.));   // (a city sky shows few stars)
+        // Each star is a round point a pixel or two across, at a random spot in its cell (not the cell itself, which
+        // the sky's projection stretches into dashes), with its own brightness and a slight warm or cool tint.
+        if (y > 0.2) {
+          vec2 q = d.xz / (y + 0.35) * 140.;
+          vec2 cell = floor(q), f = fract(q);
+          vec2 o = vec2(h(cell + 1.7), h(cell + 9.1)) * 0.7 + 0.15;
+          vec2 px = max(fwidth(q), vec2(1e-5));
+          float r = length((f - o) / px);
+          float mag = h(cell + 4.4);
+          float on = step(0.986, h(cell));
+          float st = on * (1. - smoothstep(0.35, 1.3 + 0.6 * mag, r)) * smoothstep(0.2, 0.55, y) * (1. - cov * 0.9);
+          vec3 tint = mix(vec3(1., .86, .72), vec3(.78, .86, 1.), h(cell + 6.6));
+          c += tint * st * (0.08 + 0.32 * mag * mag) * (0.8 + 0.2 * sin(time * 1.7 + h(cell + 3.) * 40.));   // (a city sky shows few stars)
         }
         gl_FragColor = vec4(c, 1.);
         #include <tonemapping_fragment>
@@ -624,7 +634,8 @@ export function createBay(renderer, { pixel = false } = {}) {
   // skylines and the Merlion's waterfront
   const city = makeOsmCity({ WS }); scene.add(city);
   const park = makeMerlionPark({ WS }); scene.add(park);
-  scene.add(civicDistrict());   // City Hall and the former Supreme Court, floodlit across the Padang
+  scene.add(civicDistrict());
+  scene.add(boatQuay());        // the shophouses along the river   // City Hall and the former Supreme Court, floodlit across the Padang
   const anims = [...mbs.userData.anim, ...city.userData.anim, ...park.userData.anim];
 
   // ships at anchor in the Singapore Strait, far behind the Gardens

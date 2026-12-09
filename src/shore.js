@@ -43,32 +43,37 @@ export function createShore(scene) {
   root.add(land, inlandRelief(MAP.S, gm));
 
   // ── embankment walls along the real water's edge, catching the promenade light
-  const wallPos = [], wallUv = [];
+  // (each vertex carries its true distance along the wall, so the stone courses keep their size on every bend)
+  const wallPos = [], wallUv = [], wallRun = [];
   for (const line of MAP.shore) {
     const p = pairs(line);
+    let run = 0;
     for (let i = 0; i < p.length - 1; i++) {
-      const [ax, az] = p[i], [bx, bz] = p[i + 1];
+      const [ax, az] = p[i], [bx, bz] = p[i + 1], r0 = run, r1 = run + Math.hypot(bx - ax, bz - az);
       wallPos.push(ax, -0.4, az, bx, -0.4, bz, bx, LAND_Y, bz, ax, -0.4, az, bx, LAND_Y, bz, ax, LAND_Y, az);
       wallUv.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
+      wallRun.push(r0, r1, r1, r0, r1, r0);
+      run = r1;
     }
   }
   const wallGeo = new THREE.BufferGeometry();
   wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(wallPos, 3));
   wallGeo.setAttribute('uv', new THREE.Float32BufferAttribute(wallUv, 2));
+  wallGeo.setAttribute('run', new THREE.Float32BufferAttribute(wallRun, 1));
   wallGeo.computeVertexNormals();
   const quayMat = new THREE.MeshStandardMaterial({color:'#968d80',roughness:.72,side:THREE.DoubleSide});
   const {light,region}=cityMaps();
   quayMat.onBeforeCompile=sh=>{
     sh.uniforms.bankLight={value:light};sh.uniforms.bounds={value:region};
-    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 bankPos;')
-      .replace('#include <begin_vertex>','#include <begin_vertex>\nbankPos=position;');
-    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 bankPos; uniform sampler2D bankLight; uniform vec3 bounds;')
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 bankPos; attribute float run; varying float vRun;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nbankPos=position; vRun=run;');
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 bankPos; varying float vRun; uniform sampler2D bankLight; uniform vec3 bounds;')
       .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
         vec3 spill=texture2D(bankLight,(bankPos.xz-bounds.xy)/bounds.z).rgb;
         reflectedLight.indirectDiffuse+=diffuseColor.rgb*spill*(.65+smoothstep(-.3,.76,bankPos.y));`)
       // granite blocks in courses with dark joints, a pale coping along the top, and the wet, dark tide band
       .replace('#include <color_fragment>',`#include <color_fragment>
-        float run=(bankPos.x+bankPos.z)*1.6, row=floor((bankPos.y+.4)/.19);
+        float run=vRun*4.5, row=floor((bankPos.y+.4)/.19);
         float jy=abs(fract((bankPos.y+.4)/.19)-.5), jx=abs(fract(run*.55+row*.5)-.5);
         float fw=fwidth((bankPos.y+.4)/.19)+1e-4, joint=smoothstep(.5-fw*1.5,.5-fw*.2,max(jy,jx));
         float tone=.82+.3*fract(sin(dot(vec2(floor(run*.55+row*.5),row),vec2(12.9898,78.233)))*43758.5453);

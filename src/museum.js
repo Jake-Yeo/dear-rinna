@@ -180,6 +180,15 @@ export function artScienceMuseum() {
   const roof = washed(
     new THREE.MeshStandardMaterial({ color: '#abb3b5', roughness: 0.43, metalness: 0.22 }),
   );
+  // At night the petals glow: lit white from below and within, brightest towards the fingertips
+  skin.emissive = new THREE.Color('#e9eef6'); skin.emissiveIntensity = 0.16;
+  const washSkin = skin.onBeforeCompile;
+  skin.onBeforeCompile = (sh) => {
+    washSkin(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= .25 + 1.1 * smoothstep(2.2, 11., sitePos.y);');
+  };
+  skin.customProgramCacheKey = () => 'lotusSkin';
   const glass = new THREE.MeshPhysicalMaterial({
     color: '#405966',
     metalness: 0.27,

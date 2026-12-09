@@ -143,6 +143,12 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
         diffuseColor.rgb*=mix(vec3(.84,.96,1.),vec3(.64,.62,.58),frame);`,
       )
       .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        // the moon is a small, hazy source: on glass it is a glint, not a floodlit sheet across a whole face
+        reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(.05));`,
+      )
+      .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
       float side = 1. - smoothstep(0.66, 0.94, abs(normalize(vFace).y));
@@ -199,7 +205,11 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
       vec3 fixtures=mix(vec3(.82,.89,1.),chroma,.74);
       interior=fixtures*(.018+.92*occupancy)*(.38+1.25*sqrt(suite))*sharedLight*glassArea*facing*locality;
       interior+=vec3(.003,.006,.009)*(.45+facing)+facade*.029;
-      ${sands ? 'interior=mix(interior*.29,facade*.78*(.57+.54*glassArea),smoothstep(.45,.8,abs(n.z)));' : ''}
+      ${sands ? `// the hotel's rooms: the lit ones from the photo, and behind every other pane the warm glow of a room
+      // with its curtains drawn (on the real towers almost no window is truly dark at night)
+      float roomVar=fract(sin(dot(floor(vec2(vHotelUV.x*40.,vHotelUV.y*55.)),vec2(12.9898,78.233)))*43758.5453);
+      vec3 curtained=vec3(.075,.048,.024)*(.45+.9*roomVar)*(.5+.5*glassArea);
+      interior=mix(interior*.29,facade*1.05*(.6+.55*glassArea)+curtained,smoothstep(.45,.8,abs(n.z)));` : ''}
       float grazing = pow(1. - clamp(dot(n, viewDir), 0., 1.), 3.);
       ${
         city

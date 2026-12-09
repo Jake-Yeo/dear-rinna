@@ -620,7 +620,7 @@ function frame() {
     renderer.shadowMap.needsUpdate = true;
     setTimeout(settle, 1500);
   }
-  const now = performance.now(); const rawDt = (now - lastNow) / 1000, dt = Math.min(rawDt, 0.05); lastNow = now; elapsed += dt;
+  const now = performance.now(); const rawDt = (now - lastNow) / 1000, dt = window.__freeze ? 0 : Math.min(rawDt, 0.05);   // (__freeze: the visual check holds time still) lastNow = now; elapsed += dt;
   watchPerformance(rawDt);
   const t = elapsed;
 
@@ -700,7 +700,7 @@ function frame() {
     if (CAM) { tPos.set(CAM[0], CAM[1], CAM[2]); tLook.set(CAM[3], CAM[4], CAM[5]); }
     follow = QS.has('snap') ? 60 : since < 4 ? 0.9 + since * 0.4 : 2.6;   // a slow glide in after "Open", then follows the scroll smoothly
   }
-  const f = 1 - Math.exp(-dt * follow);
+  const f = 1 - Math.exp(-(window.__freeze ? Math.min(rawDt, 0.05) : dt) * follow);   // (the camera still moves while the check holds time)
   if (snapCam) { pos.copy(tPos); look.copy(tLook); snapCam = false; }
   pos.lerp(tPos, f); look.lerp(tLook, f);
   cutFlash = Math.max(0, cutFlash - dt / 0.7);

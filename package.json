@@ -5,7 +5,9 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "preview": "npx --yes serve dist -l 5173",
-    "dev": "node scripts/build.mjs && npx --yes serve dist -l 5173"
+    "dev": "node scripts/build.mjs && npx --yes serve dist -l 5173",
+    "check": "node scripts/check.mjs",
+    "ship-check": "node scripts/build.mjs && node scripts/check.mjs"
   },
   "dependencies": {
     "exifr": "^7.1.3",
@@ -13,7 +15,8 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.2"
   },
   "private": true,
   "type": "module"
