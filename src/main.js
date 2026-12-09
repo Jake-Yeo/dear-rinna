@@ -353,7 +353,7 @@ function updateLayers(p) {
   if (step === shownStep) return;
   shownStep = step;
   const card = $('msgCard');
-  if (step === 0) { card.classList.remove('show'); $('peelCount').textContent = `A kueh lapis, one layer for each of us`; return; }
+  if (step === 0) { card.classList.remove('show'); $('peelCount').textContent = `A kueh lapis, one layer from each of us`; return; }
   const l = layers[step - 1];
   card.style.setProperty('--c', l.color);
   card.querySelector('.msg-from').textContent = `From ${clean(l.from)}`;
