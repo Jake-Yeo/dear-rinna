@@ -56,7 +56,7 @@ html.pixel #bay { image-rendering: pixelated; image-rendering: crisp-edges; }
 #ch-lanterns { height: 680vh; height: 680svh; }
 #ch-memories { height: calc(var(--photos, 20) * 42vh + 140vh); height: calc(var(--photos, 20) * 42svh + 140svh); }
 .mem-hint { opacity: .7; font-size: 12px; }
-#ch-layers { height: calc(var(--layers, 5) * 80vh + var(--extra, 4) * 36vh + 140vh); height: calc(var(--layers, 5) * 80svh + var(--extra, 4) * 36svh + 140svh); }
+#ch-layers { height: calc((var(--layers, 5) + var(--read, 0)) * 80vh + var(--extra, 4) * 36vh + 140vh); height: calc((var(--layers, 5) + var(--read, 0)) * 80svh + var(--extra, 4) * 36svh + 140svh); }
 #ch-letter { height: 640vh; height: 640svh; }
 #ch-finale { height: 1000vh; height: 1000svh; }
 .stick { position: sticky; top: 0; height: 100vh; height: 100svh; pointer-events: none; }
@@ -107,7 +107,11 @@ body.scrolled .scroll-hint { opacity: 0; }
 .msg-card.show { opacity: 1; transform: none; }
 .msg-swatch { display: block; width: 40px; height: 6px; border-radius: 3px; background: var(--c, var(--pink)); margin-bottom: 10px; }
 .msg-from { margin: 0 0 4px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #8a4a66; }
-.msg-text { margin: 0; font: 500 20px/1.38 var(--serif); white-space: pre-line; }
+.msg-text { margin: 0; font: 500 20px/1.38 var(--serif); white-space: pre-line; will-change: transform; }
+/* long notes: the card stays a fixed size below the kueh, and the words scroll up inside it as she scrolls */
+.msg-window { max-height: calc(40vh - 64px); max-height: calc(40svh - 64px); overflow: hidden; }
+.msg-card.long .msg-text { font-size: 18px; }
+.msg-card.overflow .msg-window { -webkit-mask-image: linear-gradient(transparent 0, #000 14px, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(transparent 0, #000 14px, #000 calc(100% - 26px), transparent); }
 
 /* the ang bao and letter */
 .angbao { --open: 0; opacity: 0; position: absolute; left: 50%; top: 18%; width: min(46vw, 190px); margin-left: calc(min(46vw, 190px) / -2); aspect-ratio: 2 / 3; perspective: 900px; transition: none; }

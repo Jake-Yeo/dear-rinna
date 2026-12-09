@@ -303,7 +303,7 @@ addEventListener('keydown', e => {
 // Each person keeps their own colour (their place in the family order), whatever order the notes arrive in.
 let layers = (content.layers || []).filter(l => l && l.message).map((l, i) => ({ ...l, color: RAINBOW[i % RAINBOW.length] }));
 function setLayers(list) {
-  layers = list;
+  layers = list; READ = [];
   document.documentElement.style.setProperty('--layers', layers.length); document.documentElement.style.setProperty('--extra', Math.max(0, 9 - layers.length));
   shownStep = -2;
 }
@@ -343,23 +343,59 @@ function getKueh() {
 function sizeKueh() { const c = $('kueh'); if (kueh) kueh.resize(c.clientWidth || 300, c.clientHeight || 300); }
 addEventListener('resize', sizeKueh);
 let shownStep = -2;
+// Long notes: the card is a fixed size, so the kueh stays in view, and the words scroll up inside it as she
+// scrolls. Each long note gets extra scroll for this (READ[i], in layers' worth of scroll), and the next layer
+// only starts peeling once she's reached the end of it.
+let READ = [], OVER = [];
+const LONG = 300;   // characters: past this, a slightly smaller size
+function measureNotes() {
+  const card = $('msgCard'), win = card.querySelector('.msg-window'), txt = card.querySelector('.msg-text');
+  const keep = [txt.textContent, card.classList.contains('long')];
+  READ = []; OVER = [];
+  for (const l of layers) {
+    card.classList.toggle('long', clean(l.message).length > LONG);
+    txt.textContent = clean(l.message);
+    const over = Math.max(0, txt.scrollHeight - win.clientHeight);
+    OVER.push(over);
+    READ.push(over / (0.4 * innerHeight));   // the words move at about half the speed of the page
+  }
+  txt.textContent = keep[0]; card.classList.toggle('long', keep[1]);
+  document.documentElement.style.setProperty('--read', READ.reduce((s, r) => s + r, 0).toFixed(3));
+  shownStep = -2;
+}
+addEventListener('resize', () => { if (layers.length) measureNotes(); });
+document.fonts?.ready.then(() => { if (layers.length) measureNotes(); });
 function updateLayers(p) {
   const n = layers.length, extra = Math.max(0, KUEH_LAYERS - n);
-  const q = Math.max(0, p * (n + 0.5 + extra * EXTRA_PEEL) - 0.15);   // layer k peels while q goes from k to k+1
-  // after the last note, the rest of the kueh comes off too (a little quicker), so nothing's left on the leaf
-  kuehValue = q <= n ? q : Math.min(KUEH_LAYERS, n + (q - n) / EXTRA_PEEL);
+  if (READ.length !== n) measureNotes();
+  const total = n + READ.reduce((s, r) => s + r, 0) + 0.5 + extra * EXTRA_PEEL;
+  // walk the timeline: each layer peels (1), then its note is read (READ[i]); then the rest of the kueh comes off
+  let t = Math.max(0, p * total - 0.15), value = 0, step = 0, read = 1;
+  for (let i = 0; i < n; i++) {
+    if (t < 1) { value = i + t; step = t >= 0.6 ? i + 1 : i; read = step === i + 1 ? 0 : 1; break; }   // its note appears once it's mostly off
+    t -= 1;
+    if (t < READ[i]) { value = i + 1; step = i + 1; read = t / READ[i]; break; }
+    t -= READ[i];
+    if (i === n - 1) { value = Math.min(KUEH_LAYERS, n + t / EXTRA_PEEL); step = n; read = 1; }   // after the last note, nothing's left on the leaf
+  }
+  kuehValue = value;
   if (kueh) kueh.set(kuehValue);
-  const step = Math.min(n, Math.floor(q + 0.4));             // its message appears once it's mostly off
-  if (step === shownStep) return;
-  shownStep = step;
   const card = $('msgCard');
-  if (step === 0) { card.classList.remove('show'); $('peelCount').textContent = `A kueh lapis, one layer from each of us`; return; }
-  const l = layers[step - 1];
-  card.style.setProperty('--c', l.color);
-  card.querySelector('.msg-from').textContent = `From ${clean(l.from)}`;
-  card.querySelector('.msg-text').textContent = clean(l.message);
-  card.classList.remove('show'); void card.offsetWidth; card.classList.add('show');
-  $('peelCount').textContent = step < n ? `Layer ${step} of ${n}` : 'Every layer, every one of us';
+  if (step !== shownStep) {
+    shownStep = step;
+    if (step === 0) { card.classList.remove('show'); $('peelCount').textContent = `A kueh lapis, one layer from each of us`; }
+    else {
+      const l = layers[step - 1];
+      card.style.setProperty('--c', l.color);
+      card.querySelector('.msg-from').textContent = `From ${clean(l.from)}`;
+      card.querySelector('.msg-text').textContent = clean(l.message);
+      card.classList.toggle('long', clean(l.message).length > LONG);
+      card.classList.toggle('overflow', OVER[step - 1] > 0);
+      card.classList.remove('show'); void card.offsetWidth; card.classList.add('show');
+      $('peelCount').textContent = step < n ? `Layer ${step} of ${n}` : 'Every layer, every one of us';
+    }
+  }
+  if (step > 0) card.querySelector('.msg-text').style.transform = `translateY(${(-read * (OVER[step - 1] || 0)).toFixed(1)}px)`;
 }
 
 // ---------- the ang bao: scroll opens it, then the letter reads up the screen ----------
