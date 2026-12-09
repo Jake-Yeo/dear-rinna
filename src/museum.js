@@ -174,6 +174,68 @@ export function museumShell() {
   return { skin: outer[0], roof: roof[0], cap, underside: lower[0], bars: mergeGeometries(glazingBars) };
 }
 
+
+// The petals, rebuilt from photos (an aerial straight down, and side views across the bay) and Safdie's
+// description: ten straight-sided "fingers" radiating from a round central dish with an oculus. Each is a body
+// of its own: vertical stainless-steel sides, a rounded underside (part of a spheroid, so that together the
+// undersides make the bowl the building floats on), a concave top running down into the rainwater dish, and a
+// square-cut end with the skylight in it, facing outward. Where neighbours overlap near the middle their
+// undersides cut into each other, making the creases seen in photos.
+export function museumPetals() {
+  const under = [], top = [], sides = [], ends = [], glassG = [];
+  const Rh = 2.6, rimY = 0.75 + 4.85, yb = 0.75 + 1.9;
+  const N = 40, M = 14;
+  const grid = (fn, flip) => {
+    const pts = [], idx = [];
+    for (let i = 0; i <= N; i++) for (let j = 0; j <= M; j++) { const v = fn(i / N, j / M * 2 - 1); pts.push(v.x, v.y, v.z); }
+    for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) {
+      const a = i * (M + 1) + j, b = a + M + 1;
+      if (flip) idx.push(a, a + 1, b, b, a + 1, b + 1); else idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  };
+  const strip = (lo, hi, flip) => {   // a wall between two edge curves (arrays of Vector3)
+    const pts = [], idx = [];
+    lo.forEach((v, i) => { pts.push(v.x, v.y, v.z, hi[i].x, hi[i].y, hi[i].z); });
+    for (let i = 0; i < lo.length - 1; i++) { const a = i * 2; if (flip) idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); else idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  };
+  for (const p of profiles) {
+    const R = p.radius, H = 0.75 + p.height, tall = p.height > 40 / map.S;
+    const W = 2.95, T = tall ? 0.95 : 1.45;
+    const ax = new THREE.Vector2(Math.cos(p.bearing), Math.sin(p.bearing)), pr = new THREE.Vector2(-ax.y, ax.x);
+    const r0 = 0.4;
+    const width = (x) => W * (0.68 + 0.32 * x);   // (aerial photo: about 17 m across the cut end, narrowing into the dish)
+    const yBot = (x, s) => yb + (H - T - yb) * (1 - Math.sqrt(Math.max(0, 1 - x * x))) + width(x) * 0.5 * 0.55 * (1 - 0.55 * x ** 6) * (1 - Math.sqrt(1 - s * s));   // rounded across below, squarer at the cut end
+    const yTop = (r) => r <= Rh ? rimY - 0.9 + 0.85 * (r / Rh) ** 2 : rimY + (H - rimY) * ((r - Rh) / (R - Rh)) ** 1.7;
+    const at = (t, s, y) => { const r = r0 + (R - r0) * t, x = r / R, w = width(x) / 2; return new THREE.Vector3(centre.x + ax.x * r + pr.x * s * w, y, centre.y + ax.y * r + pr.y * s * w); };
+    const rOf = (t) => r0 + (R - r0) * t;
+    under.push(grid((t, s) => at(t, s, yBot(rOf(t) / R, s)), true));
+    top.push(grid((t, s) => at(t, s, yTop(rOf(t))), false));
+    for (const sg of [-1, 1]) {
+      const lo = [], hi = [];
+      for (let i = 0; i <= N; i++) { const t = i / N; lo.push(at(t, sg, yBot(rOf(t) / R, sg))); hi.push(at(t, sg, yTop(rOf(t)))); }
+      sides.push(strip(lo, hi, sg > 0));
+    }
+    // the square-cut end, white, with the skylight set in it (dark glass, a white frame all round)
+    const lo = [], hi = [], gl = [], gh = [];
+    for (let j = 0; j <= M; j++) {
+      const s = j / M * 2 - 1, b = yBot(1, s), tp = yTop(R);
+      lo.push(at(1, s, b)); hi.push(at(1, s, tp));
+      const gs = s * 0.86, gb = Math.max(yBot(1, gs), tp - (tp - b) * 0.62) + 0.06;
+      const o = new THREE.Vector3(ax.x * 0.015, 0, ax.y * 0.015);
+      gl.push(at(1, gs, gb).add(o)); gh.push(at(1, gs, tp - 0.12).add(o));
+    }
+    ends.push(strip(lo, hi, false)); glassG.push(strip(gl, gh, false));
+  }
+  // the central rainwater dish, sloping down to the oculus
+  const dishPts = [];
+  for (let k = 0; k <= 12; k++) { const r = 0.45 + (Rh + 0.05 - 0.45) * k / 12; dishPts.push(new THREE.Vector2(r, rimY - 0.9 + 0.85 * (r / Rh) ** 2 + 0.03)); }
+  const dish = new THREE.LatheGeometry(dishPts, 72).translate(centre.x, 0, centre.y); dish.deleteAttribute('uv');
+  const oculus = new THREE.CylinderGeometry(0.45, 0.45, 2.2, 40, 1, true).translate(centre.x, rimY - 0.9 - 1.1 + 0.03 + 0.17, centre.y);
+  return { under: mergeGeometries(under), top: mergeGeometries([...top, dish]), sides: mergeGeometries([...sides]), ends: mergeGeometries(ends), glass: mergeGeometries(glassG), oculus };
+}
+
 export function artScienceMuseum() {
   const group = new THREE.Group();
   group.name = 'ArtScience Museum';
@@ -213,29 +275,21 @@ export function artScienceMuseum() {
     emissive: '#9fb4cc',
     emissiveIntensity: 0.18,
   });
-  const geometry = museumShell();
   const part = (geo, mat, name) => {
     const m = new THREE.Mesh(geo, mat);
     m.name = name;
+    mat.side = THREE.DoubleSide;
     m.castShadow = m.receiveShadow = true;
     group.add(m);
     return m;
   };
-  part(geometry.skin, skin, 'Continuous exterior cladding');
-  part(geometry.roof, roof, 'Rainwater collection roof');
-  // A single geometry per material keeps the number of draw calls independent of panel count.
-  const batches = [[], []],
-    idx = geometry.cap.index.array;
-  for (const g of geometry.cap.groups)
-    for (let j = g.start; j < g.start + g.count; j++) batches[g.materialIndex].push(idx[j]);
-  for (const [i, indices] of batches.entries()) {
-    const g = geometry.cap.clone();
-    g.clearGroups();
-    g.setIndex(indices);
-    part(g, i ? glass : skin, i ? 'Ten glazed fingertips' : 'Clad valley returns');
-  }
-  part(geometry.underside, roof, 'Oculus return');
-  part(geometry.bars, roof, 'Skylight mullions');
+  const petals = museumPetals();
+  part(petals.under, skin, 'Petal undersides (the bowl)');
+  part(petals.ends, skin, 'Square-cut fingertips');
+  part(petals.top, roof, 'Rainwater collection roof and dish');
+  part(petals.sides, washed(new THREE.MeshStandardMaterial({ color: '#c3c7c9', roughness: 0.42, metalness: 0.45, emissive: '#c8d0dc', emissiveIntensity: 0.09 })), 'Stainless steel petal sides');
+  part(petals.glass, glass, 'Ten fingertip skylights');
+  part(petals.oculus, roof, 'Oculus');
   const legs = [];
   function column(a, b, r) {
     const g = new THREE.CylinderGeometry(r, r * 1.12, a.distanceTo(b), 10);
@@ -250,7 +304,7 @@ export function artScienceMuseum() {
   for (let i = 0; i < 10; i++) {
     const a = profiles[i].bearing;
     // (photos: ten dark raking legs, leaning outward as they rise to the bowl, around a white diagrid core)
-    column(point(a + 0.1, 2.5, 0.78), point(a, 3.35, 2.65), 0.13);
+    column(point(a + 0.1, 2.5, 0.78), point(a, 3.35, 3.2), 0.13);
   }
   part(
     mergeGeometries(legs),
