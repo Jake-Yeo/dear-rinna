@@ -7,6 +7,8 @@ import { createShore, createForeground } from './shore.js';
 import { loadModels } from './models.js';
 import { makeMBS as buildMBS } from './mbs.js';
 import { makeOsmCity, MAP } from './osmcity.js';
+import { createGrove } from './supertrees.js';
+import { createTraffic } from './traffic.js';
 import { makeMerlionPark } from './merlion.js';
 
 // deterministic randomness, so the skyline is the same on every visit
@@ -136,16 +138,23 @@ function makeWater(renderer) {
         vec3 refl = vec3(0.); float wsum = 0.;
         for (int i=0;i<9;i++){ float o = float(i-4); float w = exp(-o*o/9.); vec4 u = uv; u.y += o*0.0065*uv.w; refl += texture2DProj(tDiffuse, u).rgb * w; wsum += w; }
         refl /= wsum;
+        // bright reflections break up on the ripples into shimmering dashes, the way city lights do on a bay
+        float lum = dot(refl, vec3(0.3,0.55,0.15));
+        float chop = n(p*vec2(1.1,7.5) + vec2(time*0.25, time*1.7)) * n(p*vec2(2.3,4.1) - vec2(time*0.4, time*0.9));
+        float glint = smoothstep(0.08, 0.32, chop);
+        refl *= mix(1., 0.35 + 1.9*glint, smoothstep(0.25, 0.9, lum) * (1. - smoothstep(60., 260., dist)));
         float fres = 0.03 + 0.97*pow(1. - clamp(V.y, 0., 1.), 5.);
         vec3 deep = vec3(0.004,0.010,0.016);
         vec3 c = deep + refl * (0.18 + 0.82*fres);
-        c = mix(c, vec3(0.05,0.045,0.05), smoothstep(250., 700., dist));
+        // ripple crests facing the sky catch a little of its glow, so the water has a surface up close
+        c += vec3(0.030,0.032,0.060) * smoothstep(0.02, 0.2, grad.y) * (1. - smoothstep(20., 140., dist));
+        c = mix(c, vec3(0.008,0.011,0.03), smoothstep(500., 2600., dist));
         gl_FragColor = vec4(c,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   };
-  const water = new Reflector(new THREE.PlaneGeometry(2400, 2400), {
+  const water = new Reflector(new THREE.PlaneGeometry(6000, 6000), {
     textureWidth: Math.max(512, size.x * 0.6), textureHeight: Math.max(512, size.y * 0.6),
     clipBias: 0.002, shader, multisample: 4,
   });
@@ -333,10 +342,36 @@ function makeSupertree(h, hue) {
 }
 
 // ── Gardens by the Bay conservatories: two low glass shells
-function makeDome(rx, ry, rz) {
-  const geo = new THREE.SphereGeometry(1, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2);
-  geo.scale(rx, ry, rz);
-  return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#1a2a2e', metalness: 0.6, roughness: 0.25, emissive: '#3c6a62', emissiveIntensity: 0.35, transparent: true, opacity: 0.85, envMapIntensity: 1.2 }));
+// The Gardens' conservatories: glass gridshells on a steel frame, lit from inside: the Flower Dome full of
+// flower beds and olive trees, the Cloud Forest with its planted mountain and waterfall
+function makeDome(rx, ry, rz, cloud = false) {
+  const g = new THREE.Group();
+  const geo = new THREE.SphereGeometry(1, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2); geo.scale(rx, ry, rz);
+  g.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#28414a', metalness: 0.3, roughness: 0.15, emissive: cloud ? '#2f6a5a' : '#5a6a4a', emissiveIntensity: 0.45, transparent: true, opacity: 0.55, depthWrite: false, envMapIntensity: 1.4 })));
+  // the steel gridshell: arches over the top and rings round it
+  const L = [], P = (u, v) => [Math.cos(u) * Math.cos(v) * rx, Math.sin(v) * ry + 0.02, Math.sin(u) * Math.cos(v) * rz];
+  for (let i = 0; i < 28; i++) { const u = (i / 28) * Math.PI * 2; for (let k = 0; k < 8; k++) L.push(...P(u, (k / 8) * Math.PI / 2), ...P(u, ((k + 1) / 8) * Math.PI / 2)); }
+  for (let k = 1; k < 7; k++) { const v = (k / 8) * Math.PI / 2; for (let i = 0; i < 56; i++) L.push(...P((i / 56) * Math.PI * 2, v), ...P(((i + 1) / 56) * Math.PI * 2, v)); }
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(L, 3));
+  g.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: '#a9c4c8', transparent: true, opacity: 0.55 })));
+  // what's inside, glowing through the glass
+  const pts = [], col = [], c = new THREE.Color();
+  for (let i = 0; i < 520; i++) {
+    const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * 0.85;
+    const x = Math.cos(a) * r * rx, z = Math.sin(a) * r * rz;
+    const y = cloud ? Math.max(0.3, (1 - r / 0.5) * ry * 0.8) * rnd() + 0.3 : 0.3 + rnd() * 0.8;
+    c.set(cloud ? (rnd() < 0.7 ? '#6fd08a' : '#cfeee0') : (rnd() < 0.5 ? '#ff9a6a' : rnd() < 0.5 ? '#ffd36a' : '#ff7ab0'));
+    pts.push(x, y, z); col.push(c.r, c.g, c.b);
+  }
+  const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); pg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.add(new THREE.Points(pg, new THREE.PointsMaterial({ size: 0.22, vertexColors: true })));
+  if (cloud) {   // the mountain, and the waterfall down its side
+    const m = new THREE.Mesh(new THREE.ConeGeometry(rx * 0.32, ry * 0.85, 10), new THREE.MeshStandardMaterial({ color: '#1f3a2a', emissive: '#2c5a3c', emissiveIntensity: 0.6, roughness: 0.9 }));
+    m.position.y = ry * 0.42; g.add(m);
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(0.5, ry * 0.8), new THREE.MeshBasicMaterial({ color: '#d8f2ff', transparent: true, opacity: 0.8 }));
+    w.position.set(rx * 0.12, ry * 0.42, rz * 0.2); g.add(w);
+  }
+  return g;
 }
 
 // ── Singapore Flyer
@@ -376,11 +411,59 @@ function makeDurians() {
     x.beginPath(); x.moveTo(px, py + 15); x.lineTo(px + 5.3, py + 1); x.lineTo(px + 10.6, py + 15); x.fill();
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping;
-  const mat = new THREE.MeshStandardMaterial({ map: t, color: '#8c8780', roughness: 0.55, metalness: 0.5, emissive: '#ffd2a0', emissiveMap: t, emissiveIntensity: 0.12, envMapIntensity: 0.9 });
+  // at night the light inside shows between the sunshades, warm amber through a silver shell
+  const ec = document.createElement('canvas'); ec.width = 512; ec.height = 256;
+  const ex = ec.getContext('2d'); ex.fillStyle = '#ffb060'; ex.fillRect(0, 0, 512, 256); ex.fillStyle = '#000000';
+  for (let j = 0; j < 16; j++) for (let i = 0; i < 48; i++) { const px = i * 10.67 + (j % 2) * 5.3, py = j * 16; ex.beginPath(); ex.moveTo(px + 1, py + 14.6); ex.lineTo(px + 5.3, py + 1.4); ex.lineTo(px + 9.6, py + 14.6); ex.fill(); ex.beginPath(); ex.moveTo(px + 6.3, py + 1.4); ex.lineTo(px + 15, py + 1.4); ex.lineTo(px + 10.65, py + 14.6); ex.fill(); }
+  const et = new THREE.CanvasTexture(ec); et.colorSpace = THREE.SRGBColorSpace; et.wrapS = et.wrapT = THREE.RepeatWrapping; et.repeat.set(2, 2);
+  t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
+  const mat = new THREE.MeshStandardMaterial({ map: t, color: '#b9b4ab', roughness: 0.4, metalness: 0.65, emissive: '#ffffff', emissiveMap: et, emissiveIntensity: 0.9, envMapIntensity: 1.3 });
   const g = new THREE.Group();
-  [[0, 0, 12, 7.5, 9], [21, -6, 10, 6.5, 8]].forEach(([dx, dz, rx, ry, rz]) => {
-    const geo = new THREE.SphereGeometry(1, 48, 18, 0, Math.PI * 2, 0, Math.PI / 2); geo.scale(rx, ry, rz);
+  // the sunshades: thousands of triangular aluminium spikes standing out from the glass, which is what makes
+  // them look like durians. Each one is a little three-sided pyramid, tipped slightly downwards like the real fins.
+  const shadeGeo = new THREE.ConeGeometry(0.5, 1, 3, 1); shadeGeo.translate(0, 0.5, 0);
+  const shadeMat = new THREE.MeshStandardMaterial({ color: '#a8a49c', roughness: 0.38, metalness: 0.75, emissive: '#4a3620', emissiveIntensity: 0.35, envMapIntensity: 1.3, flatShading: true });
+  const shell = (rx, ry, rz) => {
+    // not a ball: a dome with steep sides and a broad, slightly flattened crown
+    const P = (u, v) => { const c = Math.pow(Math.cos(v), 0.78), sn = Math.pow(Math.sin(v), 1.12); return new THREE.Vector3(Math.cos(u) * c * rx, sn * ry, Math.sin(u) * c * rz); };
+    const geo = new THREE.SphereGeometry(1, 64, 22, 0, Math.PI * 2, 0, Math.PI / 2);
+    const a = geo.attributes.position, v3 = new THREE.Vector3();
+    for (let i = 0; i < a.count; i++) {
+      v3.fromBufferAttribute(a, i);
+      const v = Math.asin(Math.min(1, Math.max(0, v3.y))), u = Math.atan2(v3.z, v3.x);
+      const q = P(u, v); a.setXYZ(i, q.x, q.y, q.z);
+    }
+    geo.computeVertexNormals();
+    return { geo, P };
+  };
+  [[0, 0, 12, 7.8, 9], [21, -6, 10, 7, 8]].forEach(([dx, dz, rx, ry, rz]) => {
+    const { geo, P } = shell(rx, ry, rz);
     const m = new THREE.Mesh(geo, mat); m.position.set(dx, 0.5, dz); g.add(m);
+    // shades laid in rings, each ring offset half a step, fewer towards the crown
+    const list = [], up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), tilt = new THREE.Quaternion();
+    const rings = 15, M = new THREE.Matrix4();
+    for (let k = 0; k < rings; k++) {
+      const v = ((k + 0.5) / rings) * Math.PI / 2 * 0.97;
+      const circ = 2 * Math.PI * Math.pow(Math.cos(v), 0.78) * (rx + rz) / 2;
+      const n = Math.max(6, Math.round(circ / 1.05));
+      for (let i = 0; i < n; i++) {
+        const u = ((i + (k % 2) * 0.5) / n) * Math.PI * 2;
+        const p = P(u, v), du = P(u + 0.01, v).sub(p), dv = P(u, v + 0.01).sub(p);
+        const nrm = du.clone().cross(dv).normalize(); if (nrm.y < -0.01 || nrm.dot(p) < 0) nrm.negate();
+        q.setFromUnitVectors(up, nrm);
+        tilt.setFromAxisAngle(du.normalize(), -0.35);      // fins lean down, shading the glass from the midday sun
+        q.premultiply(tilt);
+        const sz = 0.62 + Math.cos(v) * 0.2;
+        M.compose(p.add(new THREE.Vector3(dx, 0.5, dz)), q, new THREE.Vector3(sz * 1.25, sz * 0.9, sz * 1.25));
+        list.push(M.clone());
+      }
+    }
+    const im = new THREE.InstancedMesh(shadeGeo, shadeMat, list.length);
+    list.forEach((mm, i) => im.setMatrixAt(i, mm));
+    g.add(im);
+    // the glass foot all round, where the foyers are, glowing
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 48, 1, true), new THREE.MeshBasicMaterial({ color: '#d79a55', side: THREE.DoubleSide }));
+    foot.scale.set(rx * 0.995, 0.7, rz * 0.995); foot.position.set(dx, 0.85, dz); g.add(foot);
   });
   return g;
 }
@@ -418,7 +501,7 @@ export function createBay(renderer, { pixel = false } = {}) {
   // pixel art: windows ~2.6x bigger so each room lands on a whole art pixel
   const WS = pixel ? 2.0 : 1;
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2('#141a33', 0.0021);
+  scene.fog = new THREE.FogExp2('#141a33', 0.00095);   // thin enough to see the city out to the horizon
   scene.add(new THREE.HemisphereLight('#3d4766', '#2b2018', 0.55));
   const moon = new THREE.DirectionalLight('#a7b5d6', 0.25); moon.position.copy(MOON_DIR).multiplyScalar(100); scene.add(moon);
   const cityFill = new THREE.DirectionalLight('#ffb37a', 0.22); cityFill.position.set(0.2, 0.35, 1); scene.add(cityFill);
@@ -456,36 +539,17 @@ export function createBay(renderer, { pixel = false } = {}) {
   const flyer = makeFlyer(); flyer.position.set(-134.4, 0, -11.7); flyer.rotation.y = 0.7; scene.add(flyer);
   const durians = makeDurians(); durians.position.set(-65, 0, 146); durians.rotation.y = Math.atan2(-6, 21) - Math.PI; durians.scale.set(0.85, 1, 0.85); scene.add(durians);   // Concert Hall, then the Theatre to its north
 
-  // Gardens by the Bay, behind MBS (everything here is laid out around the Supertree Grove, moved by GD to its real spot)
+  // Gardens by the Bay, behind MBS: the Supertree Grove (real trees, real spots) and its garden lights
   const GD = [-10.3, -4];
-  const trees = [];
-  [[-10, -78, 9], [-4, -86, 10.5], [3, -74, 8], [9, -90, 7], [15, -80, 10], [21, -92, 8.5], [27, -76, 6.5], [33, -88, 9.5], [-16, -92, 7.5], [38, -96, 7]].forEach(([x, z, h], i) => {
-    const t = makeSupertree(h, 0.79 + (i % 3) * 0.04); t.position.set(x + GD[0], 0, z + GD[1]); scene.add(t); trees.push(t);
-  });
+  const grove = createGrove(scene);
   const gl = [];
   for (let i = 0; i < 260; i++) { const a = R(0, Math.PI * 2), r = R(4, 40); gl.push(14 + GD[0] + Math.cos(a) * r, 0.95, -86 + GD[1] + Math.sin(a) * r * 0.9); }
   const glg = new THREE.BufferGeometry(); glg.setAttribute('position', new THREE.Float32BufferAttribute(gl, 3));
   scene.add(new THREE.Points(glg, new THREE.PointsMaterial({ color: '#ffd6a0', size: 0.22 })));
-  // the OCBC Skyway: a yellow walkway curving between the Supertrees, 22 m up
-  {
-    const arc = new THREE.CatmullRomCurve3([V3(2, -84), V3(6, -92), V3(13, -96), V3(20, -94), V3(25, -88), V3(24, -80), V3(18, -76)].map(v => v.set(v.x + GD[0], 4.5, v.z + GD[1])));
-    const pts = arc.getSpacedPoints(80), rail = [], deck = [];
-    for (let i = 0; i < pts.length; i++) {
-      const t = arc.getTangentAt(i / (pts.length - 1)), n = new THREE.Vector3(-t.z, 0, t.x).multiplyScalar(0.28);
-      const a = pts[i].clone().add(n), b = pts[i].clone().sub(n);
-      deck.push(a, b);
-      if (i % 2 === 0) rail.push(a.x, a.y, a.z, a.x, a.y + 0.35, a.z, b.x, b.y, b.z, b.x, b.y + 0.35, b.z);
-    }
-    const idx = []; for (let i = 0; i < pts.length - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
-    const dg = new THREE.BufferGeometry().setFromPoints(deck); dg.setIndex(idx);
-    scene.add(new THREE.Mesh(dg, new THREE.MeshBasicMaterial({ color: '#b8813f', side: THREE.DoubleSide })));
-    const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rail, 3));
-    scene.add(new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: '#f6c46c' })));
-    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map(p => p.clone().setY(4.85))), new THREE.LineBasicMaterial({ color: '#ffcc4d' })));
-  }
   // the Flower Dome and the Cloud Forest, on the waterfront north-east of the grove
-  const d1 = makeDome(11, 5, 7); d1.position.set(-52.7, 0, -81.8); d1.rotation.y = -1.36; scene.add(d1);
-  const d2 = makeDome(9, 5.5, 6); d2.position.set(-51.5, 0, -114.4); scene.add(d2);
+  // (real sizes from the map: the Flower Dome about 175 m long and 38 m high, the Cloud Forest 58 m high)
+  const d1 = makeDome(16, 7, 9.4); d1.position.set(-52.7, 0.75, -81.8); d1.rotation.y = -1.356; scene.add(d1);
+  const d2 = makeDome(9.6, 10.8, 9, true); d2.position.set(-51.5, 0.75, -114.4); scene.add(d2);
 
   // skylines and the Merlion's waterfront
   const city = makeOsmCity({ WS }); scene.add(city);
@@ -494,9 +558,14 @@ export function createBay(renderer, { pixel = false } = {}) {
 
   // ships at anchor in the Singapore Strait, far behind the Gardens
   const sh = [], shc = [];
-  for (let i = 0; i < 110; i++) {
-    sh.push(R(-500, 500), R(0.3, 2.2), R(-330, -520));
-    const warm = rnd() < 0.6; shc.push(1, warm ? 0.85 : 0.95, warm ? 0.6 : 0.9);
+  // (where they really lie: out in the Strait off the real coast, from the map)
+  const SH = MAP.ships?.length ? MAP.ships : Array.from({ length: 220 }, (_, i) => (i % 2 ? R(-330, -520) : R(-500, 500)));
+  for (let i = 0; i < SH.length; i += 2) {
+    const deck = R(0.3, 1.2);
+    for (let k = 0; k < (rnd() < 0.5 ? 2 : 1); k++) {   // a bow light and a stern light on the bigger ones
+      sh.push(SH[i] + k * R(1.5, 3), deck + (k ? 0 : R(0.6, 1.8)), SH[i + 1] + k * R(-1, 1));
+      const warm = rnd() < 0.6; shc.push(1, warm ? 0.85 : 0.95, warm ? 0.6 : 0.9);
+    }
   }
   const shg = new THREE.BufferGeometry(); shg.setAttribute('position', new THREE.Float32BufferAttribute(sh, 3)); shg.setAttribute('color', new THREE.Float32BufferAttribute(shc, 3));
   const ships = new THREE.Points(shg, new THREE.PointsMaterial({ size: 1.1, vertexColors: true, transparent: true, opacity: 0.85, fog: false }));
@@ -509,10 +578,10 @@ export function createBay(renderer, { pixel = false } = {}) {
 
   // land, embankments, promenades, traffic, mist, and the promenade you're standing on
   const shore = createShore(scene);
+  const traffic = createTraffic(scene);
   const fg = createForeground(scene);
 
   // real models replace the hand-built stand-ins as they arrive
-  let canopyMat = null;
   loadModels(scene, {
     windowScale: WS,
     onLotus: holder => {
@@ -521,19 +590,11 @@ export function createBay(renderer, { pixel = false } = {}) {
       scene.add(holder);
       removeStandIn(lotus);
     },
-    onTrees: (holder, mats) => {
-      holder.position.set(14 + GD[0], 0.75, -86 + GD[1]);
-      holder.rotation.y = 0.2;
-      scene.add(holder);
-      trees.forEach(removeStandIn);
-      trees.length = 0;
-      canopyMat = mats.canopy;
-    },
   });
 
   let laserLevel = 0;
   return {
-    scene, water, foreground: fg, refreshEnvironment, releaseEnvironment,
+    scene, water, foreground: fg, refreshEnvironment, releaseEnvironment, traffic,
     setLasers(v) { laserLevel = v; },
     update(t, dt) {
       sky.material.uniforms.time.value = t;
@@ -541,13 +602,12 @@ export function createBay(renderer, { pixel = false } = {}) {
       park.userData.update(t);
       water.material.uniforms.time.value = t;
       flyer.userData.wheel.rotation.z = t * 0.02;
-      trees.forEach((tr, i) => tr.userData.mat.color.setHSL((tr.userData.hue + Math.sin(t * 0.06 + i) * 0.04 + 1) % 1, 0.55, 0.5 + 0.06 * Math.sin(t * 0.5 + i * 1.7)));
+      grove.update(t); traffic.update(t);
       const blink = Math.sin(t * 2.4) > 0.55 ? 1 : 0.08;
       for (const r of city.userData.red) r.material.opacity = blink;
       mbs.userData.av.material.opacity = blink;
       ships.material.opacity = 0.75 + 0.1 * Math.sin(t * 1.3);
       shore.update(t, dt); fg.update(t);
-      if (canopyMat) canopyMat.emissive.setHSL((0.82 + Math.sin(t * 0.05) * 0.05 + 1) % 1, 0.7, 0.55);
       boats.forEach(b => { b.position.x += b.userData.v * dt; if (b.position.x > 84) b.position.x = -54; if (b.position.x < -54) b.position.x = 84; b.position.y = Math.sin(t * 1.4 + b.position.z) * 0.06; });
     },
   };

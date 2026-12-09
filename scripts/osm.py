@@ -5,7 +5,11 @@ The scene is laid out around Marina Bay Sands: its middle tower is the origin, i
 the real towers line up with the model (about 5.4 m). Buildings keep their real footprints and heights;
 the bay's water, shoreline, promenade trees and roads all come from the same map.
 
-    python3 scripts/osm.py data/marina-bay-osm.json src/data/marina.json
+    python3 scripts/osm.py data/marina-bay-osm.json src/data/marina.json [data/marina-bay-roads.json [data/singapore-far.json]]
+
+The optional roads export (Overpass: main roads and every bridge, `out geom`) adds the traffic and the bridges;
+the optional far export (every building of 8+ storeys or 25+ m within ~12 km, and the coastline) adds the city out
+to the horizon, the real shape of the island, and the sea with its anchored ships.
 Map data © OpenStreetMap contributors (ODbL).
 """
 import json, math, sys, random
@@ -252,14 +256,131 @@ marks = {
     'flyer': cen('Singapore Flyer'),
     'concertHall': cen('Esplanade Concert Hall'), 'theatre': cen('Esplanade Theatre'),
 }
+# the Supertrees: mapped as stacks of parts (the canopy tiers); one entry per tree: [x, z, height, canopy radius] in scene units
+st = []
+for e in parts:
+    p = poly(e)
+    if p is None or p.is_empty: continue
+    q = sp(p); c = q.centroid
+    if c.distance(GROVE_PT) > 30: continue
+    _, top = heights(e['tags'])
+    if not top: continue
+    for t_ in st:
+        if math.hypot(t_[0] - c.x, t_[1] - c.y) < 1.5:
+            t_[2] = max(t_[2], top / S); t_[3] = max(t_[3], math.sqrt(q.area / math.pi)); break
+    else: st.append([c.x, c.y, top / S, math.sqrt(q.area / math.pi)])
+marks['supertrees'] = [[round(a, 2) for a in t_] for t_ in st if t_[2] > 4]
+
 # Lau Pa Sat: an octagon round a clock tower; the scene adds the tower and its pitched roof
 lps = named('Lau Pa Sat')
 if lps is not None:
     q = sp(lps); marks['lauPaSat'] = [round(q.centroid.x, 1), round(q.centroid.y, 1), round(math.sqrt(q.area / math.pi), 1)]
+# ---------- traffic and bridges (optional roads export) ----------
+# traffic: [class, lanes, one-way, [x, y, z, ...]] per road, raised over the water where it's a bridge;
+# bridges: [kind, width, [x, y, z, ...]] for every bridge that crosses the bay or the river (0 road, 1 footbridge, 2 the Helix)
+traffic, bridges = [], []
+CAR = {'motorway': 0, 'trunk': 0, 'motorway_link': 1, 'trunk_link': 1, 'primary': 1, 'primary_link': 2, 'secondary': 2, 'secondary_link': 2, 'tertiary': 3, 'tertiary_link': 3}
+WALK = {'footway', 'pedestrian', 'cycleway', 'path'}
+if len(sys.argv) > 3:
+    rel_ = json.load(open(sys.argv[3]))['elements']
+    VIEW = Point(-10, 90).buffer(430)
+    wb = water.boundary
+    def lift(ls, peak, ramp):   # height along a bridge: up off the bank, level over the water
+        out_ = []
+        for x, z in ls.coords:
+            q = Point(x, z)
+            d = q.distance(wb) if water.contains(q) else 0.0
+            u = min(1.0, d / ramp); u = u * u * (3 - 2 * u)
+            out_ += [round(x, 1), round(LAND_Y_ + 0.12 + peak * u, 2), round(z, 1)]
+        return out_
+    LAND_Y_ = 0.75
+    seen = set()
+    for e in rel_:
+        t = e.get('tags', {}); hw = t.get('highway')
+        if e.get('type') != 'way' or 'geometry' not in e or e['id'] in seen: continue
+        seen.add(e['id'])
+        if t.get('tunnel') not in (None, 'no') or t.get('covered') == 'yes' or t.get('location') == 'underground': continue
+        try:
+            if int(t.get('layer', '0')) < 0: continue
+        except ValueError: pass
+        pts = [sxz(g['lat'], g['lon']) for g in e['geometry'] if g]
+        if len(pts) < 2: continue
+        ls = LineString(pts)
+        if not ls.intersects(VIEW): continue
+        ls = ls.intersection(VIEW)
+        if ls.geom_type != 'LineString' or ls.length < 1: continue
+        is_br = t.get('bridge') not in (None, 'no')
+        over = ls.intersection(water).length if is_br else 0
+        name = t.get('name', '') + ' ' + t.get('bridge:name', '')
+        if hw in CAR:
+            cls = CAR[hw]
+            try: lanes = max(1, min(5, int(str(t.get('lanes', '')).split(';')[0])))
+            except ValueError: lanes = 2 if cls < 2 else 1
+            one = 1 if t.get('oneway') in ('yes', '1', '-1') or hw in ('motorway', 'motorway_link') else 0
+            if t.get('oneway') == '-1': ls = LineString(list(ls.coords)[::-1])
+            peak = (4.6 if 'Benjamin Sheares Bridge' in name and hw == 'motorway' else 1.6 if over > 20 else 0.9) if over > 2 else 0
+            g = ls.simplify(0.25) if not peak else ls.segmentize(2.0)
+            line = lift(g, peak, 14 if peak > 3 else 5) if peak else [v for x, z in g.coords for v in (round(x, 1), LAND_Y_ + 0.12, round(z, 1))]
+            traffic.append([cls, lanes, one, line])
+            if peak: bridges.append([0, round(lanes * (0.62 if one else 0.4) + 0.3, 2), line])
+        elif hw in WALK and over > 3 and ls.distance(Point(-10, 120)) < 230:
+            helix = 'The Helix' in name
+            g = ls.segmentize(1.5)
+            bridges.append([2 if helix else 1, 1.15 if helix else 0.75 if 'Jubilee' in name else 0.6, lift(g, 1.2 if helix else 0.8, 4)])
+    print('traffic roads', len(traffic), 'points', sum(len(r[3]) // 3 for r in traffic), 'bridges', len(bridges))
+
+# ---------- the wider city, the coast and the sea (optional far export) ----------
+# far: [x, z, length, width, angle, height, kind] per tall building beyond the detailed map, as a rotated box;
+# ships: [x, z, ...] anchored in the sea
+far, ships = [], []
+if len(sys.argv) > 4:
+    from shapely.ops import unary_union as uu
+    felem = json.load(open(sys.argv[4]))['elements']
+    coast = [LineString([en(g['lat'], g['lon']) for g in e['geometry'] if g]) for e in felem if e.get('tags', {}).get('natural') == 'coastline' and 'geometry' in e]
+    merged = linemerge(coast)
+    rings_ = [g for g in (merged.geoms if hasattr(merged, 'geoms') else [merged]) if g.is_ring]
+    island = sp(uu([Polygon(g.coords).buffer(0) for g in rings_]))   # Singapore and its islands (the Malaysian and Indonesian coasts are too far to matter)
+    WINF = Point(0, 0).buffer(2600, 64)
+    # the land is the real island now, everywhere: inside the detailed map too, minus the bay and the river
+    land = island.intersection(WINF).difference(water.buffer(0)).buffer(0).simplify(0.6, preserve_topology=True)
+    lat0, lat1, lon0, lon1 = 1.2548, 1.3150, 103.8175, 103.8928   # the detailed map's area: those buildings are already in
+    near = Polygon([sxz(lat0, lon0), sxz(lat0, lon1), sxz(lat1, lon1), sxz(lat1, lon0)]).buffer(-4)
+    taken = STRtree([Polygon([(b[4][i], b[4][i + 1]) for i in range(0, len(b[4]), 2)]).buffer(0) for b in out])
+    for e in felem:
+        t = e.get('tags', {})
+        if 'building' not in t or 'geometry' not in e: continue
+        pts = [sxz(g['lat'], g['lon']) for g in e['geometry'] if g]
+        if len(pts) < 4: continue
+        pg = Polygon(pts).buffer(0)
+        if pg.is_empty or pg.area < 2: continue
+        c = pg.centroid
+        if near.contains(c) or c.distance(Point(0, 0)) > 2500: continue
+        if len(taken.query(c, predicate='intersects')): continue
+        def f(v):
+            try: return float(str(v).split(';')[0].replace('m', '').strip())
+            except (TypeError, ValueError): return None
+        h = f(t.get('height')) or ((f(t.get('building:levels')) or 0) * 3.1 + 3)
+        if h < 20: continue
+        r = pg.minimum_rotated_rectangle
+        xs_, zs_ = r.exterior.coords.xy
+        e1 = math.hypot(xs_[1] - xs_[0], zs_[1] - zs_[0]); e2 = math.hypot(xs_[2] - xs_[1], zs_[2] - zs_[1])
+        ang = math.atan2(zs_[1] - zs_[0], xs_[1] - xs_[0])
+        bt = t.get('building', '')
+        kind = 4 if bt in ('residential', 'apartments', 'house', 'hotel', 'dormitory') or 'HDB' in t.get('name', '') or t.get('residential') else 0
+        far.append([round(c.x, 1), round(c.y, 1), round(e1, 1), round(e2, 1), round(ang, 3), round(h / S, 2), kind])
+    # ships at anchor in the Strait: out at sea, a good way off the coast, thicker in the anchorages to the south and east
+    sea = WINF.difference(island.buffer(60))
+    random.seed(11)
+    while len(ships) < 2 * 300:
+        a, r = random.uniform(0, 2 * math.pi), random.uniform(260, 2500)
+        x, z = r * math.cos(a), r * math.sin(a)
+        if sea.contains(Point(x, z)): ships += [round(x, 1), round(z, 1)]
+    print('far buildings', len(far), 'land vertices', sum(len(g.exterior.coords) for g in (land.geoms if hasattr(land, 'geoms') else [land])), 'ships', len(ships) // 2)
+
 data = {
     'about': 'Map data © OpenStreetMap contributors (ODbL). 1 unit = %.2f m; origin: Marina Bay Sands Tower 2.' % S,
     'S': round(S, 4), 'b': out, 'water': rings(water), 'bay': rings(bay)[0][0], 'shore': shore_lines,
-    'trees': [v for t in trees for v in t], 'roads': road_lines, 'marks': marks, 'lamps': lamps, 'land': rings(land), 'streets': streets,
+    'trees': [v for t in trees for v in t], 'roads': road_lines, 'marks': marks, 'lamps': lamps, 'land': rings(land), 'streets': streets, 'traffic': traffic, 'bridges': bridges, 'far': far, 'ships': ships,
 }
 json.dump(data, open(dst, 'w'), separators=(',', ':'))
 print('buildings', len(out), 'trees', len(trees), 'shore lines', len(shore_lines), 'roads', len(road_lines), 'water polys', len(data['water']))

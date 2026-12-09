@@ -48,16 +48,7 @@ export async function loadModels(scene, { mbsFacade, onMBS, onLotus, onTrees, wi
     onLotus && onLotus(holder);
   }).catch(e => console.warn('ArtScience model', e)));
 
-  // ── Supertree Grove: the model is built at about a quarter of real height, so it's stretched up
-  jobs.push(load('models/supertrees.glb').then(m => {
-    const box = new THREE.Box3().setFromObject(m), c = box.getCenter(new THREE.Vector3());
-    const trunk = new THREE.MeshStandardMaterial({ color: '#1e2621', roughness: 0.8, emissive: '#5a2f7a', emissiveIntensity: 0.35, side: THREE.DoubleSide });
-    const canopy = new THREE.MeshStandardMaterial({ color: '#2a2030', roughness: 0.6, emissive: '#c45cd6', emissiveIntensity: 1.1, side: THREE.DoubleSide });
-    m.traverse(o => { if (o.isMesh) { const b = new THREE.Box3().setFromObject(o); o.material = b.min.y > 4.5 ? canopy : trunk; } });   // canopies start ~5 m up
-    m.position.set(-c.x, -box.min.y, -c.z);
-    const holder = new THREE.Group(); holder.add(m); holder.scale.set(0.3, 0.62, 0.3);
-    onTrees && onTrees(holder, { trunk, canopy });
-  }).catch(e => console.warn('Supertree model', e)));
+  // (the Supertree Grove is built in code now, at the real trees' spots: see supertrees.js)
 
   return Promise.all(jobs);
 }

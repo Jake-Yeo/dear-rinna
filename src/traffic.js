@@ -1,0 +1,202 @@
+// Night traffic on the real roads, and the bridges that carry them over the water.
+// Every car is one point of light that the GPU moves along its road: each frame it works out how far along
+// the car has got, finds that spot in a texture holding the road's points, and shows a headlight if the car
+// is coming towards you or a tail light if it's going away. Singapore drives on the left.
+// Road and bridge lines: OpenStreetMap contributors (ODbL), prepared by scripts/osm.py.
+import * as THREE from 'three';
+import { MAP } from './osmcity.js';
+
+let seed = 99;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+const LAND_Y = 0.75;
+
+// per road class (0 expressway … 3 small street): cars per unit of lane, speed in units a second
+const DENSITY = [1 / 3.2, 1 / 5, 1 / 8, 1 / 13];
+const SPEED = [3.6, 2.6, 2.0, 1.5];
+const SEGS = 256;   // longest road the search handles; longer ones are split
+
+export function createTraffic(scene) {
+  const root = new THREE.Group(); root.name = 'traffic'; scene.add(root);
+  const roads = [];   // { pts: [[x,y,z,cum]], cls, lanes, one }
+  for (const [cls, lanes, one, flat] of MAP.traffic || []) {
+    const p = [];
+    for (let i = 0, c = 0; i < flat.length; i += 3) {
+      if (p.length) { const q = p[p.length - 1]; c += Math.hypot(flat[i] - q[0], flat[i + 1] - q[1], flat[i + 2] - q[2]); if (c - q[3] < 1e-3) continue; }
+      p.push([flat[i], flat[i + 1], flat[i + 2], c]);
+    }
+    if (p.length < 2) continue;
+    for (let s = 0; s < p.length - 1; s += SEGS - 1) {
+      const part = p.slice(s, s + SEGS), c0 = part[0][3];
+      roads.push({ pts: part.map(q => [q[0], q[1], q[2], q[3] - c0]), cls, lanes, one });
+    }
+  }
+
+  // the roads' points, packed into a float texture
+  const W = 2048, total = roads.reduce((n, r) => n + r.pts.length, 0), H = Math.max(1, Math.ceil(total / W));
+  const tex = new Float32Array(W * H * 4);
+  let at = 0;
+  for (const r of roads) { r.start = at; for (const q of r.pts) { tex.set(q, at * 4); at++; } r.len = r.pts[r.pts.length - 1][3]; }
+  const roadTex = new THREE.DataTexture(tex, W, H, THREE.RGBAFormat, THREE.FloatType);
+  roadTex.needsUpdate = true;
+
+  // the cars: which road, how far to the side, where along it, how fast (negative: the other way)
+  const aRoad = [], aMove = [];
+  for (const r of roads) {
+    const perDir = r.one ? Math.min(3, r.lanes) : Math.min(2, Math.ceil(r.lanes / 2));
+    const lanes = [];
+    if (r.one) for (let k = 0; k < perDir; k++) lanes.push([(k - (perDir - 1) / 2) * 0.55, 1]);
+    else for (let k = 0; k < perDir; k++) { lanes.push([0.32 + k * 0.5, 1]); lanes.push([-(0.32 + k * 0.5), -1]); }
+    for (const [off, dir] of lanes) {
+      const n = Math.max(r.len > 6 ? 1 : 0, Math.round(r.len * DENSITY[r.cls] * (0.6 + rnd() * 0.8)));
+      for (let i = 0; i < n; i++) {
+        aRoad.push(r.start, r.pts.length, r.len, off);
+        aMove.push(rnd() * r.len, dir * SPEED[r.cls] * (0.8 + rnd() * 0.4), r.cls, rnd());
+      }
+    }
+  }
+  const cars = aRoad.length / 4;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cars * 3), 3));
+  geo.setAttribute('aRoad', new THREE.Float32BufferAttribute(aRoad, 4));
+  geo.setAttribute('aMove', new THREE.Float32BufferAttribute(aMove, 4));
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 1e5);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { roads: { value: roadTex }, time: { value: 0 }, scale: { value: 400 } },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */`
+      precision highp float; precision highp sampler2D;
+      uniform sampler2D roads; uniform float time, scale;
+      attribute vec4 aRoad, aMove;
+      varying vec3 vCol;
+      vec4 node(int i) { return texelFetch(roads, ivec2(i % ${W}, i / ${W}), 0); }
+      void main() {
+        int start = int(aRoad.x), count = int(aRoad.y);
+        float len = aRoad.z, s = mod(aMove.x + time * aMove.y, len);
+        int lo = 0, hi = count - 1;
+        for (int k = 0; k < 8; k++) { int mid = (lo + hi) / 2; if (node(start + mid).w <= s) lo = mid; else hi = mid; }
+        vec4 a = node(start + lo), b = node(start + lo + 1);
+        vec3 p = mix(a.xyz, b.xyz, clamp((s - a.w) / max(b.w - a.w, 1e-3), 0., 1.));
+        vec2 d = normalize(b.xz - a.xz + 1e-5);
+        p.xz += vec2(d.y, -d.x) * aRoad.w;            // to its lane (left of the road's direction)
+        p.y += 0.12;
+        vec2 travel = d * sign(aMove.y);
+        vec2 toCam = cameraPosition.xz - p.xz;
+        float facing = dot(travel, toCam / max(length(toCam), 1e-3));
+        // coming towards you: warm white headlights; going away: red tail lights; side-on: dim
+        vec3 head = vec3(1.0, 0.92, 0.74) * 1.25, tail = vec3(0.95, 0.03, 0.02);   // kept below 1 so the film tone-mapping leaves it red, not orange
+        vCol = facing > 0. ? head * (0.35 + 0.65 * facing) : tail * (0.6 + 0.4 * -facing);
+        vec4 mv = modelViewMatrix * vec4(p, 1.);
+        gl_Position = projectionMatrix * mv;
+        float px = 0.42 * scale * projectionMatrix[1][1] / -mv.z;
+        vCol *= clamp(px, facing > 0. ? 0.25 : 0.5, 1.);                 // far away: fainter, not smaller than a pixel
+        vCol *= 0.8 + 0.4 * fract(aMove.w * 7.3);     // not every car's lights are the same
+        gl_PointSize = clamp(px, facing > 0. ? 1. : 1.5, 3.);
+      }`,
+    fragmentShader: /* glsl */`
+      varying vec3 vCol;
+      void main() { gl_FragColor = vec4(vCol, 1.); }`,
+  });
+  const points = new THREE.Points(geo, mat); points.frustumCulled = false; points.renderOrder = 2;
+  root.add(points);
+
+  // a faint sodium glow along every road, so the street grid shows the way it does from above at night
+  const gl = [];
+  for (const r of roads) {
+    if (r.cls > 2) continue;
+    for (let i = 0; i < r.pts.length - 1; i++) gl.push(...r.pts[i].slice(0, 3), ...r.pts[i + 1].slice(0, 3));
+  }
+  const glowGeo = new THREE.BufferGeometry(); glowGeo.setAttribute('position', new THREE.Float32BufferAttribute(gl, 3));
+  const glow = new THREE.LineSegments(glowGeo, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `varying float vD; void main(){ vec4 mv = modelViewMatrix * vec4(position + vec3(0., 0.05, 0.), 1.); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `varying float vD; void main(){ float a = smoothstep(25., 70., vD) * (1. - smoothstep(500., 900., vD)); gl_FragColor = vec4(vec3(0.55, 0.3, 0.1) * a * 0.42, 1.); }`,
+  }));
+  glow.renderOrder = 1;
+  root.add(glow);
+
+  root.add(makeBridges());
+
+  return {
+    root,
+    update(t) { mat.uniforms.time.value = t; },
+    resize(h) { mat.uniforms.scale.value = h * 0.5; },
+  };
+}
+
+// ── the bridges: a deck that follows the real line, piers down into the water, lights along the rails
+function makeBridges() {
+  const g = new THREE.Group(); g.name = 'bridges';
+  const pos = [], idx = [], piers = [], rails = [], helix = [];
+  const quad = (a, b, c, d) => { const n = pos.length / 3; pos.push(...a, ...b, ...c, ...d); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); };
+  for (const [kind, width, flat] of MAP.bridges || []) {
+    const P = []; for (let i = 0; i < flat.length; i += 3) P.push(new THREE.Vector3(flat[i], flat[i + 1], flat[i + 2]));
+    if (P.length < 2) continue;
+    const w = width / 2, T = kind === 0 ? 0.35 : 0.22;
+    const side = P.map((p, i) => {
+      const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)];
+      const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
+      return new THREE.Vector3(dz / l, 0, -dx / l);
+    });
+    let run = 0;
+    for (let i = 0; i < P.length - 1; i++) {
+      const L0 = P[i].clone().addScaledVector(side[i], w), R0 = P[i].clone().addScaledVector(side[i], -w);
+      const L1 = P[i + 1].clone().addScaledVector(side[i + 1], w), R1 = P[i + 1].clone().addScaledVector(side[i + 1], -w);
+      const dn = v => [v.x, v.y - T, v.z];
+      quad([L0.x, L0.y, L0.z], [L1.x, L1.y, L1.z], [R1.x, R1.y, R1.z], [R0.x, R0.y, R0.z]);   // deck
+      quad(dn(R0), dn(R1), dn(L1), dn(L0));                                                     // underside
+      quad([L0.x, L0.y, L0.z], dn(L0), dn(L1), [L1.x, L1.y, L1.z]);                             // edges
+      quad([R1.x, R1.y, R1.z], dn(R1), dn(R0), [R0.x, R0.y, R0.z]);
+      const seg = P[i].distanceTo(P[i + 1]);
+      // lights along both rails, and a pier every so often where it's over the water
+      for (let u = 0; u < seg; u += kind === 0 ? 1.6 : 1.1) {
+        const k = u / seg;
+        for (const s of [w, -w]) {
+          const p = P[i].clone().lerp(P[i + 1], k).addScaledVector(side[i], s);
+          rails.push(p.x, p.y + (kind === 0 ? 0.35 : 0.22), p.z);
+        }
+      }
+      run += seg;
+      if (run > (kind === 0 ? 11 : 8) && P[i].y > LAND_Y + 0.6) {
+        run = 0;
+        piers.push([P[i].x, P[i].z, P[i].y - T, Math.max(0.3, width * 0.35), Math.atan2(side[i].x, side[i].z)]);
+      }
+    }
+    // the Helix: two steel spirals wound round each other along the walkway, with a light on every turn
+    if (kind === 2) {
+      const curve = new THREE.CatmullRomCurve3(P), N = Math.ceil(curve.getLength() * 6);
+      const r = 0.85, step = 1 / N;
+      for (let j = 0; j < 2; j++) {
+        for (let i = 0; i < N; i++) {
+          const q = [];
+          for (const t of [i * step, (i + 1) * step]) {
+            const p = curve.getPointAt(Math.min(1, t)), tg = curve.getTangentAt(Math.min(1, t));
+            const sx = new THREE.Vector3(tg.z, 0, -tg.x).normalize();
+            const a = t * curve.getLength() * 1.4 + j * Math.PI;
+            const rr = r * (j ? 0.82 : 1);
+            q.push(p.x + sx.x * Math.cos(a) * rr, p.y + 0.55 + Math.sin(a) * rr, p.z + sx.z * Math.cos(a) * rr);
+          }
+          helix.push(...q);
+        }
+      }
+    }
+  }
+  const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); dg.setIndex(idx); dg.computeVertexNormals();
+  g.add(new THREE.Mesh(dg, new THREE.MeshStandardMaterial({ color: '#3a3c40', roughness: 0.8, metalness: 0.1, emissive: '#3b2a1a', emissiveIntensity: 0.35, side: THREE.DoubleSide })));
+  if (piers.length) {
+    const pg = new THREE.BoxGeometry(1, 1, 1); pg.translate(0, 0.5, 0);
+    const pm = new THREE.InstancedMesh(pg, new THREE.MeshStandardMaterial({ color: '#4a4b4e', roughness: 0.9, emissive: '#22201c', emissiveIntensity: 0.4 }), piers.length);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+    piers.forEach(([x, z, top, wd, rot], i) => { m.compose(new THREE.Vector3(x, -0.2, z), q.setFromEuler(e.set(0, rot, 0)), new THREE.Vector3(wd, top + 0.2, 0.35)); pm.setMatrixAt(i, m); });
+    g.add(pm);
+  }
+  const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rails, 3));
+  g.add(new THREE.Points(rg, new THREE.PointsMaterial({ color: '#ffd9a0', size: 0.14 })));
+  if (helix.length) {
+    const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(helix, 3));
+    g.add(new THREE.LineSegments(hg, new THREE.LineBasicMaterial({ color: '#c9d6e6' })));
+    const dots = []; for (let i = 0; i < helix.length; i += 3 * 14) dots.push(helix[i], helix[i + 1], helix[i + 2]);
+    const hd = new THREE.BufferGeometry(); hd.setAttribute('position', new THREE.Float32BufferAttribute(dots, 3));
+    g.add(new THREE.Points(hd, new THREE.PointsMaterial({ color: '#9fd0ff', size: 0.16 })));
+  }
+  return g;
+}

@@ -78,6 +78,25 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
     if (top > 32 && w > 6 && d > 6 && seed % 3 === 1) pads.push([cx, y1 + 0.03, cz, Math.min(w, d) * 0.28]);
     if (top > 26) for (const [x, z] of out) roofLights.push(x, y1 + 0.15, z);
   }
+  // the wider city out to the horizon (every building of 8 storeys or more, up to ~13 km away), as plain lit boxes
+  // with the same windows: from this far the shape that matters is the skyline
+  (MAP.far || []).forEach(([cx, cz, L, Wd, ang, top, kind], i) => {
+    const seed = (i * 7919) % 997;
+    const k = kind === 4 ? 4 + (seed % 2) : seed % 4;
+    const c = Math.cos(ang), sn = Math.sin(ang), hl = L / 2, hw = Wd / 2;
+    let out = [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]].map(([u, v]) => [cx + u * c - v * sn, cz + u * sn + v * c]);
+    if (area(out) < 0) out.reverse();
+    const y0 = LAND_Y - 0.05, y1 = LAND_Y + top;
+    for (let j = 0; j < 4; j++) quad(buf[k], out[j], out[(j + 1) % 4], y0, y1, seed);
+    const RB = buf[ROOFS[seed % 3]];
+    const [a, b, cc, d] = out;
+    for (const t of [[a, cc, b], [a, d, cc]]) {
+      let [p0, p1, p2] = t;
+      if ((p1[1] - p0[1]) * (p2[0] - p0[0]) - (p1[0] - p0[0]) * (p2[1] - p0[1]) < 0) [p1, p2] = [p2, p1];
+      for (const q of [p0, p1, p2]) { RB.p.push(q[0], y1, q[1]); RB.n.push(0, 1, 0); RB.s.push(seed); RB.t.push(y1); RB.b.push(y0); }
+    }
+    if (top > 30) red.push(cx, y1 + 0.5, cz);
+  });
   buf.forEach((B, i) => {
     if (!B.p.length) return;
     const g = new THREE.BufferGeometry();

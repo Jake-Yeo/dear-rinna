@@ -78,45 +78,7 @@ export function createShore(scene) {
   for (let x = -28; x < 58; x += 3.1) pl.push([x, LAND_Y, 35.4 + (Math.round(x) % 2) * 0.3]);
   root.add(palms(pl));
 
-  // ── traffic: headlights one way, tail lights the other, along roads behind the promenades
-  const roads = [];
-  const roadFrom = (pts, back, y = LAND_Y + 0.15) => {
-    const c = smoothOutline(pts, 2).map(p => p);
-    const path = [];
-    for (let i = 0; i < c.length - 1; i++) {
-      const a = c[i], b = c[i + 1];
-      const nx = -(b.z - a.z), nz = b.x - a.x, l = Math.hypot(nx, nz) || 1;
-      path.push(new THREE.Vector3(a.x - nx / l * back, y, a.z - nz / l * back));
-    }
-    return new THREE.CatmullRomCurve3(path);
-  };
-  // the roads that run round the bay, a block back from the water (from the map), and Bayfront Avenue behind MBS
-  for (const line of MAP.roads) roads.push(roadFrom(pairs(line), 0));
-  roads.push(roadFrom([[-110, -46], [0, -46], [110, -42]], 0, 0.9));
-  // an elevated expressway far to the left, like the Benjamin Sheares Bridge
-  roads.push(new THREE.CatmullRomCurve3([new THREE.Vector3(-460, 4.5, -260), new THREE.Vector3(-300, 5.5, -200), new THREE.Vector3(-170, 5.5, -170), new THREE.Vector3(-60, 4.5, -230)]));
-  const EXPRESS = roads.length - 1;
-  const CARS = 360;
-  const carPos = new Float32Array(CARS * 3), carCol = new Float32Array(CARS * 3);
-  const cars = [];
-  for (let i = 0; i < CARS; i++) {
-    const r = i % roads.length, dir = rnd() < 0.5 ? 1 : -1;
-    cars.push({ r, t: rnd(), v: dir * R(0.006, 0.014) * (r === EXPRESS ? 0.5 : 1), lane: dir });
-    const white = dir > 0;
-    carCol.set(white ? [1, 0.95, 0.85] : [1, 0.12, 0.08], i * 3);
-  }
-  const carGeo = new THREE.BufferGeometry();
-  carGeo.setAttribute('position', new THREE.BufferAttribute(carPos, 3).setUsage(THREE.DynamicDrawUsage));
-  carGeo.setAttribute('color', new THREE.BufferAttribute(carCol, 3));
-  const carPts = new THREE.Points(carGeo, new THREE.PointsMaterial({ size: 0.38, vertexColors: true }));
-  carPts.frustumCulled = false;
-  root.add(carPts);
-  // streetlights along the expressway
-  const ex = roads[EXPRESS].getSpacedPoints(120).map(p => [p.x, p.y + 1.4, p.z]).flat();
-  const exGeo = new THREE.BufferGeometry(); exGeo.setAttribute('position', new THREE.Float32BufferAttribute(ex, 3));
-  root.add(new THREE.Points(exGeo, new THREE.PointsMaterial({ color: '#ffb766', size: 0.5 })));
-  const deck = new THREE.Mesh(new THREE.TubeGeometry(roads[EXPRESS], 160, 0.6, 4), new THREE.MeshStandardMaterial({ color: '#17191d', emissive: '#3a2a1a', emissiveIntensity: 0.4 }));
-  root.add(deck);
+  // (traffic and the bridges are in traffic.js, on the real roads)
 
   // ── mist lying low over the water
   const mist = new THREE.Mesh(new THREE.PlaneGeometry(700, 340), new THREE.ShaderMaterial({
@@ -140,14 +102,6 @@ export function createShore(scene) {
     root,
     update(t, dt) {
       mist.material.uniforms.time.value = t;
-      const p = new THREE.Vector3();
-      for (let i = 0; i < CARS; i++) {
-        const c = cars[i];
-        c.t = (c.t + c.v * dt + 1) % 1;
-        roads[c.r].getPointAt(c.t, p);
-        carPos[i * 3] = p.x; carPos[i * 3 + 1] = p.y; carPos[i * 3 + 2] = p.z + c.lane * 0.5;
-      }
-      carGeo.attributes.position.needsUpdate = true;
     },
   };
 }

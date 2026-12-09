@@ -46,7 +46,29 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 } catch (e) { $('noGL').hidden = false; $('gate').classList.remove('show'); throw e; }
-const pixelRatio = (w, h) => PIXEL ? Math.min(1, (w < h ? 300 : 560) / w) : Math.min(window.devicePixelRatio || 1, 2);
+// Pixel-art resolution: about 420 pixels across on a phone held upright (800 on a wide screen). If her phone can't
+// keep up, it steps down towards the old 300 / 560, a notch at a time, and back up if it has room to spare.
+let quality = 1;
+const Q_MIN = 300 / 420;
+const pixelRatio = (w, h) => PIXEL ? Math.min(1, ((w < h ? 420 : 800) * quality) / w) : Math.min(window.devicePixelRatio || 1, 2);
+function applyQuality() {
+  const { w, h } = size();
+  renderer.setDrawingBufferSize(w, h, pixelRatio(w, h));
+  renderer.getDrawingBufferSize(bufferSize);
+  composer.setSize(bufferSize.x, bufferSize.y);
+  bay.traffic?.resize(bufferSize.y);
+}
+let perfT = 0, perfN = 0, perfGood = 0, perfWait = 4;
+function watchPerformance(rawDt) {
+  if (document.hidden || rawDt > 0.25) return;   // ignore hiccups from switching apps
+  if ((perfWait -= rawDt) > 0) return;          // let everything load and settle first
+  perfT += rawDt; perfN++;
+  if (perfT < 2) return;
+  const fps = perfN / perfT; perfT = 0; perfN = 0;
+  if (fps < 38 && quality > Q_MIN + 0.01) { quality = Math.max(Q_MIN, quality - 0.1); applyQuality(); perfGood = 0; perfWait = 1.5; }
+  else if (fps > 56 && quality < 1) { if (++perfGood >= 3) { quality = Math.min(1, quality + 0.05); applyQuality(); perfGood = 0; perfWait = 1.5; } }
+  else perfGood = 0;
+}
 const initialSize = size();
 const bufferSize = new THREE.Vector2();
 renderer.setDrawingBufferSize(initialSize.w, initialSize.h, pixelRatio(initialSize.w, initialSize.h));
@@ -84,11 +106,11 @@ const PALETTE = [
   // greys and purples for the clouds, steel and shadow
   '#141a30', '#1f2544', '#26303f', '#2e2a4f', '#3a2f66', '#52407a', '#3f3558', '#5a4554', '#7a5a5e', '#9c7468',
   // lamplight, windows, gold
-  '#6e4a2a', '#b8813f', '#c98d64', '#e8b07a', '#f6c46c', '#ffcc4d', '#ffd9a0', '#fff3dc',
+  '#2e221c', '#4a3628', '#6e4a2a', '#b8813f', '#c98d64', '#e8b07a', '#f6c46c', '#ffcc4d', '#ffd9a0', '#fff3dc',
   // cool whites and glass
   '#cfe0f2', '#8aa6c8', '#4f6a8f',
   // the colours of the lights: Supertree magenta, Shoppes violet, pool teal, aviation red, greens
-  '#c45cd6', '#8a3fa0', '#5d3a80', '#ff8fc8', '#3fb7a8', '#2a6b73', '#4fc3d6', '#d9343a', '#16301f', '#2a5233', '#5a7a3a',
+  '#c45cd6', '#8a3fa0', '#5d3a80', '#ff8fc8', '#3fb7a8', '#2a6b73', '#4fc3d6', '#d9343a', '#ff4b3a', '#8e1f24', '#16301f', '#2a5233', '#5a7a3a',
 ].map(h => new THREE.Color(h));
 PALETTE.forEach(c => c.convertLinearToSRGB());
 // film finish (teal/amber split tone, vignette, grain) or, in pixel mode, palette + ordered dither
@@ -169,6 +191,7 @@ function onResize() {
   }
   renderer.getDrawingBufferSize(bufferSize);
   composer.setSize(bufferSize.x, bufferSize.y);
+  bay.traffic?.resize(bufferSize.y);
   computeLayout();
   routes = null;
 }
@@ -516,6 +539,8 @@ function buildRoutes() {
     view([-4.6, 10, 225], [-2, 10.5, 228], [30, 5, 245], [31, 5.5, 248], 'Boat Quay, on the Singapore River'),
     view([165.4, 11, 173.8], [167, 12, 172.5], [146.3, 4, 162.8], [146.3, 4.5, 162.8], 'Lau Pa Sat'),
     view([-54.3, 7, 190.5], [-56, 7.5, 194], [-48, 6, 226], [-49, 6.5, 226], 'The Padang'),
+    view([-3, 42.4, -10.2], [-1.5, 42.5, -10.0], [60, 34, 140], [70, 34.5, 136], 'On top of Marina Bay Sands'),   // the infinity pool and the city
+    view([-35.5, 42.9, -11.8], [-36.2, 43, -11.4], [-200, 22, 400], [-215, 22, 392], 'The SkyPark, looking out over the island'),
     view([-30, 64, 200], [-26, 66, 194], [0, 30, -12], [2, 32, -12]),                                 // the whole bay from above
   ];
   routes = [
@@ -553,7 +578,8 @@ function frame() {
     bay.refreshEnvironment();
     needsEnvironment = false;
   }
-  const now = performance.now(); const dt = Math.min((now - lastNow) / 1000, 0.05); lastNow = now; elapsed += dt;
+  const now = performance.now(); const rawDt = (now - lastNow) / 1000, dt = Math.min(rawDt, 0.05); lastNow = now; elapsed += dt;
+  watchPerformance(rawDt);
   const t = elapsed;
 
   let follow = 3;
