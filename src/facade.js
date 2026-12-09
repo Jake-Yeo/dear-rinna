@@ -49,10 +49,19 @@ export function facadeMaterial({ cell = [0.62, 0.8], lit = 0.45, warm = 0.4, kin
         // window shape: frame and slab around a glass pane
         float wx = uKind > 2.5 ? step(0.04, f.x) * step(f.x, 0.96) : step(0.13, f.x) * step(f.x, 0.87);
         float wy = uKind > 2.5 ? step(0.12, f.y) * step(f.y, 0.9) : step(0.2, f.y) * step(f.y, 0.8);
-        float pane = wx * wy;
+        // each real building its own facade: punched windows, ribbon windows, or a full glass curtain wall,
+        // with a structural pier every few bays
+        float style = ${city ? 'fh(vec2(vSeed, 21.0))' : '0.0'};
+        if (style > 0.45 && style < 0.72 && uKind < 0.5) { wx = step(0.02, f.x) * step(f.x, 0.98); wy = step(0.34, f.y) * step(f.y, 0.86); }
+        else if (style >= 0.72 && uKind < 2.5) { wx = step(0.03, f.x) * step(f.x, 0.97); wy = step(0.05, f.y) * step(f.y, 0.95); rid = vec2(floor(id.x / 4.0), id.y); on = step(fh(rid + s), p); }
+        float bays = 3.0 + floor(fh(vec2(vSeed, 23.0)) * 4.0);
+        float pier = ${city ? 'step(0.35, fh(vec2(vSeed, 24.0))) * step(mod(id.x, bays), 0.5) * step(f.x, 0.42)' : '0.0'};
+        float pane = wx * wy * (1.0 - pier);
         float warmRoom = step(fh(rid * 1.7 + s), ${city ? 'clamp(uWarm + (fh(vec2(vSeed, 12.0)) - 0.5) * 0.9, 0.0, 1.0)' : 'uWarm'});
         vec3 c = mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.76, 0.45), warmRoom);
         c *= 0.5 + 0.5 * fh(id * 3.1 + s);
+        // a lit room: brightest at the ceiling lights, desks and furniture dark along the bottom
+        c *= (0.72 + 0.4 * f.y) * mix(0.5, 1.0, step(0.3, f.y + 0.12 * fh(id * 4.1 + s)));
         // drawn curtains: a soft glow that falls off across the window
         float cur = step(0.78, fh(id * 5.3 + s));
         c *= mix(1.0, 0.35 + 0.65 * f.x, cur);
@@ -65,7 +74,11 @@ ${city ? `
         // every building its own glass: teal, blue, bronze or grey
         float tk = fh(vec2(vSeed, 3.0));
         glass = (tk < 0.3 ? vec3(0.02, 0.055, 0.07) : tk < 0.55 ? vec3(0.02, 0.035, 0.085) : tk < 0.75 ? vec3(0.07, 0.045, 0.025) : vec3(0.045, 0.05, 0.055)) + vec3(0.025) * fh(id * 2.3 + s);` : ''}
-        vec3 e = mix(glass, c, on) * pane;${city ? `
+        // dark glass still mirrors the sky a little, more so higher up, with a faint sheen across it
+        float hs = clamp(vWPos.y / uHMax, 0.0, 1.0);
+        glass += vec3(0.012, 0.016, 0.034) * (0.4 + 0.9 * hs) + vec3(0.02, 0.018, 0.03) * smoothstep(0.85, 1.0, fract((dot(vWPos.xz, tdir) + vWPos.y) * 0.08 + vSeed));
+        vec3 e = mix(glass, c, on) * pane;
+        e += vec3(0.05, 0.045, 0.04) * pier;${city ? `
         // shopfronts and lobbies along the street: tall, warm, mostly lit
         float yb = vWPos.y - vBase, along = dot(vWPos.xz, tdir) / 1.15;
         float shopBay = step(0.07, fract(along)) * step(fract(along), 0.93) * step(0.12, yb) * step(yb, 1.2);
@@ -76,8 +89,9 @@ ${city ? `
         float ck = fh(vec2(vSeed, 6.0));
         vec3 crownC = ck < 0.45 ? vec3(0.95, 0.96, 1.0) : ck < 0.75 ? vec3(1.0, 0.76, 0.4) : vec3(0.4, 0.9, 1.0);
         e = mix(e, crownC * 1.7, crown * smoothstep(1.7, 1.3, yt) * smoothstep(0.12, 0.3, yt));` : ''}
-        // floor slabs and mullions pick up a little light
-        e += vec3(0.045, 0.04, 0.035) * (1.0 - pane);
+        // floor slabs and mullions pick up a little light, and the lower floors catch the street lights
+        e += vec3(0.045, 0.04, 0.035) * (1.0 - pane);${city ? `
+        e += vec3(0.16, 0.1, 0.05) * exp(-max(vWPos.y - vBase, 0.0) / 1.6) * (1.0 - pane * 0.6);` : ''}
         // depth: darker base, brighter crown, sides facing away from the bay in shadow
         float h01 = clamp(vWPos.y / uHMax, 0.0, 1.0);
         e *= 0.6 + 0.55 * h01;

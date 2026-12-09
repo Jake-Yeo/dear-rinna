@@ -140,13 +140,27 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
   const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(red, 3));
   const redPts = new THREE.Points(rg, new THREE.PointsMaterial({ color: '#ff2a2a', size: 0.55, transparent: true }));
   root.add(redPts);
-  // Lau Pa Sat: its pitched octagonal roof and the clock tower in the middle, floodlit gold
+  // Lau Pa Sat: the Victorian cast-iron market. An octagon under a two-tier pitched roof, a band of lit clerestory
+  // windows between the tiers, and the white clock tower with its spire in the middle, floodlit at night.
   if (MAP.marks.lauPaSat) {
-    const [x, z, r] = MAP.marks.lauPaSat, top = LAND_Y + 14 / MAP.S, gold = new THREE.MeshStandardMaterial({ color: '#d9b27a', roughness: 0.6, emissive: '#b8823e', emissiveIntensity: 0.8 });
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(r * 0.98, 1.4, 8), mats[HERITAGE_ROOF]); roof.rotation.y = Math.PI / 8; roof.position.set(x, top + 0.7, z); root.add(roof);
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.9, 3.6, 8), gold); tower.position.set(x, top + 1.8, z); root.add(tower);
-    const spire = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.6, 8), gold); spire.position.set(x, top + 4.4, z); root.add(spire);
-    const face = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.78, 0.5, 8, 1, true), new THREE.MeshBasicMaterial({ color: '#c9a878' })); face.position.set(x, top + 3, z); root.add(face);
+    const [x, z, r] = MAP.marks.lauPaSat, top = LAND_Y + 9 / MAP.S;
+    const roofM = new THREE.MeshStandardMaterial({ color: '#6b5a4c', roughness: 0.7, metalness: 0.2, emissive: '#3a2a1e', emissiveIntensity: 0.9, flatShading: true });
+    const white = new THREE.MeshStandardMaterial({ color: '#e8e2d4', roughness: 0.6, emissive: '#c9b48e', emissiveIntensity: 0.75 });
+    const add = (geo, m, y) => { const o = new THREE.Mesh(geo, m); o.rotation.y = Math.PI / 8; o.position.set(x, y, z); root.add(o); return o; };
+    add(new THREE.CylinderGeometry(r * 0.62, r * 1.02, 1.0, 8, 1), roofM, top + 0.5);                       // lower roof, sloping out
+    const cl = document.createElement('canvas'); cl.width = 64; cl.height = 8;
+    const cx2 = cl.getContext('2d'); cx2.fillStyle = '#2a2018'; cx2.fillRect(0, 0, 64, 8);
+    for (let i = 0; i < 16; i++) { cx2.fillStyle = '#e6b06a'; cx2.fillRect(i * 4 + 1, 2, 2, 5); }
+    const clt = new THREE.CanvasTexture(cl); clt.colorSpace = THREE.SRGBColorSpace; clt.magFilter = THREE.NearestFilter; clt.wrapS = THREE.RepeatWrapping; clt.repeat.set(3, 1);
+    add(new THREE.CylinderGeometry(r * 0.6, r * 0.6, 0.55, 8, 1, true), new THREE.MeshBasicMaterial({ map: clt, side: THREE.DoubleSide }), top + 1.27);   // clerestory
+    add(new THREE.CylinderGeometry(r * 0.2, r * 0.66, 0.9, 8, 1), roofM, top + 1.98);                       // upper roof
+    add(new THREE.CylinderGeometry(0.7, 0.8, 3.0, 8), white, top + 3.4);                                   // clock tower
+    add(new THREE.CylinderGeometry(0.74, 0.74, 0.55, 8, 1, true), new THREE.MeshBasicMaterial({ color: '#f3ead6' }), top + 4.1);   // clock faces, lit
+    add(new THREE.ConeGeometry(0.85, 2.0, 8), white, top + 5.9);                                           // spire
+    const fl = new THREE.BufferGeometry(); const fp = [];
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; fp.push(x + Math.cos(a) * r * 1.05, LAND_Y + 0.3, z + Math.sin(a) * r * 1.05); }
+    fl.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
+    root.add(new THREE.Points(fl, new THREE.PointsMaterial({ color: '#ffd59a', size: 0.5 })));             // floodlights round it
   }
   root.userData = { anim, red: [redPts] };
   return root;

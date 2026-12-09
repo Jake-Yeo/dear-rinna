@@ -194,10 +194,10 @@ export function makeMBS({ WS = 2.6 } = {}) {
   const POOL_W = 1.7, L = 9.8;   // three ~50 m pools: 150 m in all
   const waterShader = {
     name: 'SkyParkPool',
-    uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, time: { value: 0 } },
+    uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, time: { value: 0 }, uWestEdge: { value: WEST - 12 } },
     vertexShader: `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW;
       void main(){ vUv = textureMatrix*vec4(position,1.); vW = (modelMatrix*vec4(position,1.)).xyz; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float time; varying vec4 vUv; varying vec3 vW;
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float time, uWestEdge; varying vec4 vUv; varying vec3 vW;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
       float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
       void main(){
@@ -206,8 +206,17 @@ export function makeMBS({ WS = 2.6 } = {}) {
         vec4 uv = vUv; uv.xy += rip * 0.006 * uv.w;
         vec3 refl = texture2DProj(tDiffuse, uv).rgb;
         vec3 V = normalize(cameraPosition - vW);
-        float fres = 0.08 + 0.92*pow(1. - clamp(V.y, 0., 1.), 4.);
-        vec3 under = vec3(0.0, 0.07, 0.11) * (0.8 + 0.4*n(vW.xz*1.5 + time*0.1));   // lit from below
+        float fres = 0.06 + 0.6*pow(1. - clamp(V.y, 0., 1.), 5.);
+        // the floor: pale blue mosaic, brightest by the lights set in the walls, wobbling with the ripples
+        vec2 t = (vW.xz + rip * 0.05) / 0.13;
+        vec2 tf = fract(t);
+        float grout = step(0.9, max(tf.x, tf.y));
+        float wall = min(abs(vW.z - uWestEdge) , abs(vW.z - (uWestEdge - ${POOL_W.toFixed(2)})));
+        float lamp = 0.55 + 0.9 * exp(-wall * 2.2) * (0.6 + 0.4 * cos(vW.x * 2.4));
+        vec3 tile = mix(vec3(0.03, 0.2, 0.3), vec3(0.06, 0.3, 0.42), h(floor(t)));
+        vec3 under = tile * (1. - 0.35 * grout) * lamp;
+        float caust = smoothstep(0.1, 0.0, abs(n(vW.xz * 7. + time * 0.4) - n(vW.xz * 9. - time * 0.3)));
+        under += vec3(0.03, 0.07, 0.08) * caust;
         vec3 c = mix(under, refl, fres);
         gl_FragColor = vec4(c, 1.);
         #include <tonemapping_fragment>

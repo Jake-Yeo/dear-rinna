@@ -6,39 +6,62 @@ import { MAP } from './osmcity.js';
 
 const LAND_Y = 0.75;
 
-function gardenTexture() {
-  // a vertical garden at night: dark foliage, patches of bromeliads and orchids, washed with purple from below
-  const c = document.createElement('canvas'); c.width = 128; c.height = 256;
-  const x = c.getContext('2d');
-  const g = x.createLinearGradient(0, 256, 0, 0);
-  g.addColorStop(0, '#3a1f4d'); g.addColorStop(0.45, '#1d2a24'); g.addColorStop(1, '#162019');
-  x.fillStyle = g; x.fillRect(0, 0, 128, 256);
-  let S = 11; const r = () => ((S = (S * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 900; i++) {
-    const px = r() * 128, py = r() * 256, k = r();
-    x.fillStyle = k < 0.55 ? `rgba(${40 + r() * 40 | 0},${90 + r() * 70 | 0},${50 + r() * 40 | 0},0.8)` : k < 0.75 ? `rgba(${200 + r() * 55 | 0},${60 + r() * 60 | 0},${140 + r() * 80 | 0},0.85)` : k < 0.88 ? `rgba(255,${190 + r() * 50 | 0},${60 + r() * 50 | 0},0.8)` : `rgba(${150 + r() * 60 | 0},${90 + r() * 60 | 0},255,0.75)`;
-    x.fillRect(px, py, 1 + r() * 3, 1 + r() * 3);
-  }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 2); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+// The trunk, drawn in the shader so it stays crisp at any distance: the rusty steel frame in a diamond lattice,
+// planted panels between its members (dark leaves, patches of bromeliads and orchids), and the magenta uplights
+// at its foot washing up it at night.
+function trunkMaterial(y0) {
+  return new THREE.ShaderMaterial({
+    fog: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { y0: { value: y0 }, tint: { value: new THREE.Color('#d24bd6') } }]),
+    vertexShader: /* glsl */`
+      #include <fog_pars_vertex>
+      varying vec3 vL; varying vec3 vN; varying vec3 vW;
+      void main() {
+        vL = position; vN = normalize(mat3(modelMatrix) * normal);
+        vW = (modelMatrix * vec4(position, 1.)).xyz;
+        vec4 mvPosition = viewMatrix * vec4(vW, 1.);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float y0; uniform vec3 tint;
+      varying vec3 vL; varying vec3 vN; varying vec3 vW;
+      #include <fog_pars_fragment>
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+      void main() {
+        float a = atan(vL.z, vL.x) / 6.2831853 + 0.5;
+        float y = vL.y / y0;
+        // the frame: members spiralling both ways, and a ring at every node
+        vec2 g = vec2(a * 10., y * 9.);
+        float m1 = abs(fract(g.x + g.y) - 0.5), m2 = abs(fract(g.x - g.y) - 0.5);
+        float steel = step(0.42, max(m1, m2));
+        // panels: leaves in clumps, flowers here and there
+        vec2 cell = floor(vec2(a * 64., y * 70.));
+        float r = h(cell), r2 = h(cell + 17.);
+        vec3 leaf = mix(vec3(0.02, 0.05, 0.03), vec3(0.04, 0.09, 0.05), r);
+        vec3 flower = r2 < 0.5 ? vec3(0.55, 0.12, 0.35) : r2 < 0.8 ? vec3(0.6, 0.38, 0.08) : vec3(0.3, 0.2, 0.55);
+        vec3 panel = mix(leaf, flower, step(0.9, r) * 0.8);
+        // uplight from the foot, strongest low down and on the side its spotlights face
+        float up = exp(-y * 2.6) * (0.75 + 0.25 * cos(a * 6.2831853 * 3.));
+        vec3 light = tint * up;
+        vec3 col = panel * (0.5 + 1.8 * up) + light * 0.35;
+        vec3 frameC = vec3(0.32, 0.17, 0.1) * (0.45 + 1.4 * up) + light * 0.5;
+        col = mix(col, frameC, steel);
+        col *= 0.8 + 0.2 * clamp(dot(vN, normalize(vec3(0.3, 0.2, 1.))), 0., 1.);
+        gl_FragColor = vec4(col, 1.);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
 }
 
-function supertree(H, R, garden, mats) {
+function supertree(H, R, mats) {
   const g = new THREE.Group();
   const y0 = 0.86 * H, ri = 0.62;                 // where the canopy starts, and its inner ring
   // trunk: narrow in the middle, flaring into the canopy
   const prof = [[0.5, 0], [0.4, 0.12 * H], [0.3, 0.42 * H], [0.34, 0.62 * H], [0.48, 0.76 * H], [ri, y0]].map(([a, b]) => new THREE.Vector2(a, b));
-  const trunk = new THREE.Mesh(new THREE.LatheGeometry(prof, 14), new THREE.MeshStandardMaterial({ color: '#1b2320', roughness: 0.9, emissive: '#ffffff', emissiveMap: garden, emissiveIntensity: 0.55 }));
+  const trunk = new THREE.Mesh(new THREE.LatheGeometry(prof, 28), trunkMaterial(y0));
   g.add(trunk);
-  // the steel frame over the trunk: criss-crossing members
-  const ls = [], N = 10, K = 9;
-  const rAt = y => { for (let i = 1; i < prof.length; i++) if (y <= prof[i].y) { const a = prof[i - 1], b = prof[i]; return a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y) + 0.04; } return ri; };
-  for (const dir of [1, -1]) for (let i = 0; i < N; i++) for (let k = 0; k < K; k++) {
-    const ya = (k / K) * y0, yb = ((k + 1) / K) * y0, a = (i / N) * Math.PI * 2 + dir * k * 0.32, b = a + dir * 0.32;
-    ls.push(Math.cos(a) * rAt(ya), ya, Math.sin(a) * rAt(ya), Math.cos(b) * rAt(yb), yb, Math.sin(b) * rAt(yb));
-  }
-  const frame = new THREE.BufferGeometry(); frame.setAttribute('position', new THREE.Float32BufferAttribute(ls, 3));
-  g.add(new THREE.LineSegments(frame, mats.frame));
   // canopy: ribs curving up and out from the inner ring, three rings, a glowing membrane, lights along the ribs
   const ribs = [], lights = [], NR = 26;
   const rib = (a, u) => { const r = ri + (R - ri) * Math.pow(u, 0.8), y = y0 + (H - y0) * Math.sqrt(u); return [Math.cos(a) * r, y, Math.sin(a) * r]; };
@@ -62,7 +85,6 @@ function supertree(H, R, garden, mats) {
 
 export function createGrove(scene) {
   const trees = MAP.marks.supertrees || [];
-  const garden = gardenTexture();
   const root = new THREE.Group(); scene.add(root);
   const all = [];
   trees.forEach(([x, z, H, r], i) => {
@@ -70,17 +92,24 @@ export function createGrove(scene) {
     const mats = {
       frame: new THREE.LineBasicMaterial({ color: '#6f5a86', transparent: true, opacity: 0.8 }),
       rib: new THREE.LineBasicMaterial({ color: '#d77ad6' }),
-      membrane: new THREE.MeshBasicMaterial({ color: '#5a2066', transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
-      lights: new THREE.PointsMaterial({ color: '#e070d0', size: 0.13 }),
+      membrane: new THREE.MeshBasicMaterial({ color: '#5a2066', transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
+      lights: new THREE.PointsMaterial({ color: '#e070d0', size: 0.07 }),
     };
-    const t = supertree(H, R, garden, mats);
+    const t = supertree(H, R, mats);
     t.position.set(x, LAND_Y, z); root.add(t);
     all.push({ mats, phase: i * 0.83, H, x, z });
   });
   // the 50 m tree has a restaurant in its canopy: a warm lit drum at the top
   const tallest = all.reduce((a, b) => (b.H > a.H ? b : a), all[0]);
   if (tallest) {
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.75, 0.55, 16), new THREE.MeshStandardMaterial({ color: '#2a2018', emissive: '#ffb066', emissiveIntensity: 0.9 }));
+    // glass all round, lit warm from inside, between a dark roof and floor
+    const wc = document.createElement('canvas'); wc.width = 64; wc.height = 8;
+    const wx = wc.getContext('2d'); wx.fillStyle = '#120c08'; wx.fillRect(0, 0, 64, 8);
+    for (let i = 0; i < 16; i++) { wx.fillStyle = i % 5 ? '#c98a4e' : '#7a5230'; wx.fillRect(i * 4 + 1, 2, 3, 5); }
+    const wt = new THREE.CanvasTexture(wc); wt.colorSpace = THREE.SRGBColorSpace; wt.magFilter = THREE.NearestFilter; wt.wrapS = THREE.RepeatWrapping; wt.repeat.set(2, 1);
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.75, 0.55, 24, 1, true), new THREE.MeshBasicMaterial({ map: wt }));
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.9, 0.08, 24), new THREE.MeshBasicMaterial({ color: '#1c1a22' }));
+    lid.position.y = 0.3; drum.add(lid);
     drum.position.set(tallest.x, LAND_Y + tallest.H - 0.15, tallest.z); root.add(drum);
   }
   // the OCBC Skyway: 22 m up, a curving walkway fixed to the trunks of the trees it passes, with brackets

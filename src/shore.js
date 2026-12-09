@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rainTrees, palms, lamps, along } from './flora.js';
+import { groundMaterial, groundTexture } from './ground.js';
 
 let S = 777;
 const rnd = () => ((S = (S * 16807) % 2147483647) / 2147483647);
@@ -21,20 +22,6 @@ function smoothOutline(pts, step = 1.5, closed = false) {
   return curve.getSpacedPoints(Math.ceil(curve.getLength() / step));
 }
 
-function lightPoolTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
-  const g = c.getContext('2d');
-  g.fillStyle = '#000'; g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 60; i++) {
-    const x = R(0, 256), y = R(0, 256), r = R(6, 22);
-    const grd = g.createRadialGradient(x, y, 0, x, y, r);
-    grd.addColorStop(0, `rgba(255,${R(170, 210) | 0},120,${R(0.25, 0.6)})`); grd.addColorStop(1, 'rgba(255,190,120,0)');
-    g.fillStyle = grd; g.fillRect(x - r, y - r, r * 2, r * 2);
-  }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(30, 30);
-  return t;
-}
-
 export function createShore(scene) {
   const root = new THREE.Group(); scene.add(root);
   // ── the land: everything that isn't water, as far as the map goes (past the Gardens it stops: the open sea)
@@ -45,7 +32,8 @@ export function createShore(scene) {
   });
   const landGeo = new THREE.ShapeGeometry(shapes, 1);
   landGeo.rotateX(-Math.PI / 2);
-  const land = new THREE.Mesh(landGeo, new THREE.MeshStandardMaterial({ color: '#0c0e11', roughness: 0.95, emissive: '#ffffff', emissiveMap: lightPoolTexture(), emissiveIntensity: 0.22 }));
+  const gm = groundMaterial(); gm.uniforms.map.value = groundTexture();
+  const land = new THREE.Mesh(landGeo, gm);
   land.position.y = LAND_Y;
   root.add(land);
 
