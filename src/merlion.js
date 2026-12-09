@@ -7,7 +7,7 @@ import { facadeMaterial } from './facade.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
-export const MERLION = { x: -78, z: 121, rot: -0.55 };   // rot: turned a little south of due east, towards MBS
+export const MERLION = { x: -8.0, z: 138.9, rot: 0.547 };   // where it really stands, on the edge of its platform, facing out over the bay (east)
 const LAND_Y = 0.75;
 
 // floodlights from the front-left and below: baked into the colours, face by face, so every facet reads
@@ -172,33 +172,7 @@ export function makeMerlionPark({ WS = 2.6 } = {}) {
   const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(bal, 3));
   const balL = new THREE.LineSegments(bg, new THREE.LineBasicMaterial({ color: '#e8b07a' })); balL.position.set(MERLION.x, 0, MERLION.z); balL.rotation.y = MERLION.rot; root.add(balL);
 
-  // One Fullerton: a long low pavilion on the water's edge, warm light under a pale roof
-  const warm = facadeMaterial({ kind: 'mall', cell: [0.5 * WS * 0.6, 0.5 * WS * 0.6], lit: 0.95, warm: 1, color: '#1a1d24', hMax: 6 });
-  anim.push(warm);
-  const of = new THREE.BoxGeometry(22, 1.7, 6); of.setAttribute('bseed', new THREE.Float32BufferAttribute(new Float32Array(of.attributes.position.count).fill(9), 1));
-  const ofm = new THREE.Mesh(of, warm); ofm.position.set(-58, LAND_Y + 0.85, 141); ofm.rotation.y = -0.42; root.add(ofm);
-  const ofr = new THREE.Mesh(new THREE.BoxGeometry(23, 0.25, 7), new THREE.MeshLambertMaterial({ color: '#7a5a5e', emissive: '#3f3558' })); ofr.position.set(-58, LAND_Y + 1.85, 141); ofr.rotation.y = -0.42; root.add(ofr);
-
-  // The Fullerton Hotel: the old General Post Office, a big neoclassical block floodlit gold
-  const gold = facadeMaterial({ kind: 'hotel', cell: [0.5 * WS * 0.7, 0.7 * WS * 0.7], lit: 0.7, warm: 1, color: '#6e4a2a', metal: 0.1, rough: 0.9, hMax: 8, glow: '#7a5222' });
-  anim.push(gold);
-  const fh = new THREE.BoxGeometry(24, 5.2, 20); fh.setAttribute('bseed', new THREE.Float32BufferAttribute(new Float32Array(fh.attributes.position.count).fill(21), 1));
-  const fhm = new THREE.Mesh(fh, gold); fhm.position.set(-70, LAND_Y + 2.6, 166); fhm.rotation.y = -0.3; root.add(fhm);
-  const cg = [[24.6, 0.35, 0.4, 0, -10.1], [24.6, 0.35, 0.4, 0, 10.1], [0.4, 0.35, 20.6, -12.1, 0], [0.4, 0.35, 20.6, 12.1, 0]].map(([w, h, d, x, z]) => { const b = new THREE.BoxGeometry(w, h, d); b.translate(x, 0, z); return b; });
-  const cornice = new THREE.Mesh(mergeGeometries(cg), new THREE.MeshBasicMaterial({ color: '#ffd9a0' })); cornice.position.set(-70, LAND_Y + 5.25, 166); cornice.rotation.y = -0.3; root.add(cornice);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(23.8, 0.2, 19.8), new THREE.MeshLambertMaterial({ color: '#2e2a4f' })); roof.position.set(-70, LAND_Y + 5.3, 166); roof.rotation.y = -0.3; root.add(roof);
-  const colonnade = [];
-  for (let i = 0; i < 16; i++) { const c = new THREE.BoxGeometry(0.28, 3.4, 0.28); c.translate(-11 + i * 1.47, LAND_Y + 2.4, -10.15); colonnade.push(c); }
-  const col = new THREE.Mesh(mergeGeometries(colonnade), new THREE.MeshBasicMaterial({ color: '#f6c46c' })); col.position.set(-70, 0, 166); col.rotation.y = -0.3;
-  col.position.add(new THREE.Vector3(0, 0, 0)); root.add(col);
-  // the lighthouse-like rooftop pavilion
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 1.4, 8), new THREE.MeshLambertMaterial({ color: '#9c7468', emissive: '#b8813f' })); top.position.set(-70, LAND_Y + 6.2, 166); root.add(top);
-
-  // Clifford Pier and the Fullerton Bay Hotel, low and glowing on the west shore
-  const cp = new THREE.BoxGeometry(18, 1.8, 6); cp.setAttribute('bseed', new THREE.Float32BufferAttribute(new Float32Array(cp.attributes.position.count).fill(33), 1));
-  const cpm = new THREE.Mesh(cp, warm); cpm.position.set(-14, LAND_Y + 0.9, 157); cpm.rotation.y = 0.12; root.add(cpm);
-  const cpr = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 18.5, 12, 1, true, 0, Math.PI), new THREE.MeshBasicMaterial({ color: '#7a5a5e', side: THREE.DoubleSide }));
-  cpr.rotation.z = Math.PI / 2; cpr.scale.set(1, 1, 0.35); cpr.position.set(-14, LAND_Y + 1.8, 157); cpr.rotation.y = 0.12; root.add(cpr);
+  // (The Fullerton, One Fullerton and Clifford Pier now come from the real map, floodlit gold: see osmcity.js)
 
   root.userData = { anim, update: t => j.userData.update(t) };
   return root;

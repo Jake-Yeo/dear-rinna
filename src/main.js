@@ -149,7 +149,8 @@ function computeLayout() {
   // further back so the whole SkyPark fits.
   const a = camera.aspect, back = a < 1 ? 1 : 0;
   layout = {
-    hub: { pos: V(-85 - back * 0.4, 2.4, 128.5 + back * 0.8), look: a < 1 ? V(0, 18, 4) : V(-14, 18, 0) },
+    // just behind the Merlion, on its platform at the river mouth, looking across the bay to Marina Bay Sands
+    hub: { pos: V(-10.5 - back * 0.2, 2.8, 151 + back * 1.6), look: a < 1 ? V(-1, 17, -12) : V(-3, 17, -12) },
     gate: { pos: V(-40, 9, 96), look: V(0, 24, -12) },
   };
 }
@@ -453,7 +454,7 @@ const LOW = [-30, 2.2, 68], LOWLOOK = [-18, 4, -12];
 function buildRoutes() {
   const h = layout.hub;
   // 1. Merlion Park (the title), then a slow glide out over the water into the lantern field
-  const intro = flight([h.pos, h.pos.clone().add(V(1.5, 0.6, -1.5)), [-68, 4.5, 102], [-50, 3, 80], LOW],
+  const intro = flight([h.pos, h.pos.clone().add(V(0.3, 0.6, -2.5)), [-18, 4.5, 120], [-26, 3, 92], LOW],
                        [h.look, h.look, [-8, 18, -12], [-10, 12, -12], LOWLOOK]);
   // 2. lanterns: low on the water among them, then rising as they rise, up the towers to the SkyPark's bow
   // rising, the camera tips its gaze up to follow the lanterns climbing past the towers
@@ -480,38 +481,42 @@ function buildRoutes() {
   const deck = flight([[-14, 48, 12], [-22, 49, 9], [-32, 51, 6], [-40, 52, 4]],
                       [[4, 24, 180], [-4, 25, 175], [-14, 27, 170], [-22, 28, 165]]);
   // 5. the letter: a long arc high over the towers and down into the Supertree Grove
-  const toGrove = flight([[-40, 52, 4], [-20, 64, 4], [14, 70, -24], [30, 40, -70], [28, 10, -98], [23, 2.3, -103]],
+  const toGrove = flight([[-40, 52, 4], [-20, 64, 4], [14, 70, -24], [19.7, 40, -74], [17.7, 10, -102], [12.7, 2.3, -107]],
                          [[-22, 28, 165], [0, 30, 60], [0, 24, -12], [2, 22, -12], [4, 26, -12], [4, 29, -12]]);
-  const grove = flight([[23, 2.3, -103], [18, 2.2, -100], [13, 2.2, -98], [8, 2.4, -99]], [[4, 29, -12], [0, 30, -12], [-2, 30, -12], [-6, 29, -12]]);
+  const grove = flight([[12.7, 2.3, -107], [7.7, 2.2, -104], [2.7, 2.2, -102], [-2.3, 2.4, -103]], [[4, 29, -12], [0, 30, -12], [-2, 30, -12], [-6, 29, -12]]);
   // 6. the finale, a last tour of the bay before home: up past the Supertrees' crowns, over the
   //    SkyPark, down to the ArtScience Museum (the Flyer behind it), round the face of the Flyer,
   //    along the Esplanade to the durians, and across the river mouth to Merlion Park.
   //    Each landmark is framed so the next one is already in view, so the camera only ever pans gently.
   const restPos = h.pos.clone(), restLook = h.look.clone().add(V(0, 4, 0));
   const fin = flight([
-    [8, 2.4, -99], [9, 7, -99], [8, 13, -97], [-2, 24, -84],            // rising past the Supertrees' crowns
-    [-10, 36, -50], [-6, 58, -22], [-2, 42, 24],                          // up and over the SkyPark
-    [-10, 24, 42], [-26, 13, 28],                                         // down to the ArtScience Museum
-    [-56, 15, 22], [-73, 24, 16], [-102, 26, 29], [-128, 26, 28],         // round the face of the Flyer
-    [-128, 26, 50], [-162, 22, 90], [-158, 14, 116],                      // the Esplanade durians
-    [-118, 12, 128], [-100, 11, 125], [-88, 6, 127], restPos],            // over the trees, home
+    [-2.3, 2.4, -103], [-1.3, 7, -103], [-2.3, 13, -101], [-12, 24, -88],     // rising past the Supertrees' crowns
+    [-10, 36, -50], [-6, 58, -22], [-2, 42, 30],                              // up and over the SkyPark
+    [-6, 22, 62], [-14, 10, 50], [-34, 14, 64],                               // down to the ArtScience Museum, the Flyer behind it
+    [-62, 15, 42], [-95.8, 24, 34.2], [-113.9, 26, 44.7],                     // round the face of the Flyer
+    [-106, 22, 84], [-84, 15, 120], [-50, 9, 150],                            // home past the Esplanade's durians, MBS ahead across the bay
+    [-26, 5, 158], restPos.clone().add(V(-0.4, 0.5, 1.6)), restPos],         // over the river mouth, to the Merlion
   [
-    [-6, 29, -12], [13, 8, -87], [13, 9, -86], [-6, 40, -12],
+    [-6, 29, -12], [3, 8, -91], [3, 9, -90], [-6, 40, -12],
     [-8, 44, -12], [-16, 30, 120], [-34, 22, 110],
-    [-44, 10, 3], [-44, 8, 3],
-    [-112, 23, -30], [-112, 22.5, -30], [-112, 22.5, -30], [-112, 22.5, -30],
-    [-60, 12, 70], [-136, 5, 90], [-128, 6, 90],
-    [-50, 18, 40], [-20, 20, 20], restLook, restLook], 3.5);
-  // once home, the finale slowly cycles through the bay's postcard views, each framed so Marina Bay
-  // Sands and the sky over it (where the fireworks go up) stay in shot; each drifts a little while it's on
-  const view = (a, b, la, lb) => ({ a: V(...a), b: V(...b), la: V(...la), lb: V(...lb) });
+    [-36, 9, 37.5], [-36, 7, 37.5], [-70, 18, 10],
+    [-134.4, 23, -11.7], [-134.4, 22.5, -11.7], [-134.4, 22.5, -11.7],
+    [-60, 14, 40], [-30, 16, -12], [-16, 16, -12],
+    [-10, 16, -12], restLook, restLook], 3.5);
+  // once home, the finale slowly cycles through postcard views of the bay, and of places she'll remember from
+  // growing up; each is framed so the sky (where the fireworks go up) stays in shot, and drifts a little while it's on
+  const view = (a, b, la, lb, place = '') => ({ a: V(...a), b: V(...b), la: V(...la), lb: V(...lb), place });
   finViews = [
-    { a: restPos.clone(), b: restPos.clone().add(V(0.6, 0.3, -0.9)), la: restLook.clone(), lb: restLook.clone().add(V(0, 1.2, 0)) },   // the Merlion
-    view([9, 6.3, -99], [8.2, 7.4, -98.6], [16, 12, -60], [14, 14.5, -60]),          // up through the Supertrees to the SkyPark
-    view([-73, 5.2, 21], [-71, 6.2, 18], [-10, 22, -14], [-8, 24, -14]),              // the ArtScience lotus
-    view([-151, 13.5, -42], [-149, 14.5, -38], [-29, 30, -16], [-27, 32, -16]),       // MBS framed in the Flyer
-    view([-166, 18.5, 104], [-164, 19.5, 100], [-19, 24, -14], [-17, 26, -14]),       // over the Esplanade durians
-    view([-68, 64, 108], [-64, 66, 102], [-4, 30, -14], [-2, 32, -14]),               // the whole bay from above
+    { a: restPos.clone(), b: restPos.clone().add(V(0.4, 0.3, -1.2)), la: restLook.clone(), lb: restLook.clone().add(V(0, 1.2, 0)), place: '' },   // the Merlion
+    view([-1.3, 6.3, -103], [-2.1, 7.4, -102.6], [5.7, 12, -64], [3.7, 14.5, -64]),                   // up through the Supertrees to the SkyPark
+    view([-52.5, 5, 60], [-50.5, 6, 57], [0, 22, -12], [2, 24, -12]),                                 // the ArtScience lotus
+    view([-174.4, 14, -11.7], [-172, 15, -9], [-10, 30, -14], [-8, 32, -14]),                         // MBS framed in the Flyer
+    view([-102.7, 14, 162], [-100, 15, 158], [0, 24, -12], [2, 26, -12]),                             // over the Esplanade durians
+    view([34.6, 6, 106.8], [36.5, 6.5, 109], [55.2, 4, 131.3], [55.2, 4.5, 133.5], 'Clifford Pier'),
+    view([-4.6, 10, 225], [-2, 10.5, 228], [30, 5, 245], [31, 5.5, 248], 'Boat Quay, on the Singapore River'),
+    view([165.4, 11, 173.8], [167, 12, 172.5], [146.3, 4, 162.8], [146.3, 4.5, 162.8], 'Lau Pa Sat'),
+    view([-54.3, 7, 190.5], [-56, 7.5, 194], [-48, 6, 226], [-49, 6.5, 226], 'The Padang'),
+    view([-30, 64, 200], [-26, 66, 194], [0, 30, -12], [2, 32, -12]),                                 // the whole bay from above
   ];
   routes = [
     p => intro(easeIO((p - 0.16) / 0.84)),
@@ -530,6 +535,7 @@ function routePose(i, p) {
 // ---------- frame loop ----------
 let lastCh = '', lanternsWarm = false, memFocus = 0, shownPhoto = -1;
 // the finale's resting views: every VIEW_S seconds a soft dip to dark and on to the next one
+const finPlace = $('finPlace');
 const FIN_REST = 0.9, VIEW_S = Number(QS.get('viewS')) || 10, DIP_S = Math.min(0.8, VIEW_S * 0.15), cutEl = $('cut');   // ?viewS= is for testing
 let restT = 0, viewIdx = 0, snapCam = false, cycleFade = 0, cutFlash = 0, lastDark = 0;
 function restPose(T) {
@@ -607,6 +613,10 @@ function frame() {
     // (hidden, not reset, everywhere else, or they'd flash past as the finale's section slides into view)
     finCap.style.opacity = id === 'ch-finale' ? String(smooth(0.83, 0.9, p)) : '0';
     finEnd.style.opacity = id === 'ch-finale' ? String(smooth(0.87, 0.95, p)) : '0';
+    // the place's name, in the postcard views that are of somewhere she'll remember
+    const place = id === 'ch-finale' && p >= FIN_REST ? finViews[viewIdx]?.place || '' : '';
+    if (place && finPlace.textContent !== place) finPlace.textContent = place;
+    finPlace.style.opacity = place ? (1 - cycleFade).toFixed(3) : '0';
     if (id !== 'ch-memories') $('memCap').style.opacity = '0';
     if (id === 'ch-finale') {
       if (!finaleShown) { finaleShown = true; nextFw = 0.8; }

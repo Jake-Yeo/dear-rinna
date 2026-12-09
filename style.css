@@ -168,6 +168,9 @@ html.clean #story, html.clean .dots, html.clean #gate { display: none !important
 
 /* captions that wait for the camera to arrive start hidden; the script fades them in */
 #ch-finale .cap.top, #ch-finale .cap.end, #memCap { opacity: 0; }
+/* the name of the place in each of the finale's postcard views */
+.fin-place { position: absolute; left: 0; right: 0; bottom: calc(118px + var(--safe-b)); margin: 0; text-align: center; opacity: 0;
+  font: italic 500 22px/1.2 var(--serif); color: var(--gold); text-shadow: 0 2px 14px rgba(0, 0, 0, .9), 0 0 4px rgba(0, 0, 0, .8); pointer-events: none; }
 
 /* sound on/off */
 .sound-tap { position: fixed; z-index: 30; top: calc(12px + var(--safe-t)); right: 58px; height: 38px; padding: 0 16px; border-radius: 99px; font-weight: 600; font-size: 14px;

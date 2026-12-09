@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { createShore, createForeground } from './shore.js';
 import { loadModels } from './models.js';
 import { makeMBS as buildMBS } from './mbs.js';
-import { makeCity } from './city.js';
+import { makeOsmCity, MAP } from './osmcity.js';
 import { makeMerlionPark } from './merlion.js';
 
 // deterministic randomness, so the skyline is the same on every visit
@@ -451,22 +451,24 @@ export function createBay(renderer, { pixel = false } = {}) {
 
   const water = makeWater(renderer); scene.add(water);
   const mbs = buildMBS({ WS }); scene.add(mbs);
-  const lotus = makeLotus(); lotus.position.set(-44, 0, 3); lotus.rotation.y = 0.35; scene.add(lotus);
-  const flyer = makeFlyer(); flyer.position.set(-112, 0, -30); flyer.rotation.y = 0.7; scene.add(flyer);
-  const durians = makeDurians(); durians.position.set(-141, 0, 96); durians.rotation.y = 0.4; scene.add(durians);
+  // the landmarks we have models for stand where they really are (from the OpenStreetMap footprints)
+  const lotus = makeLotus(); lotus.position.set(-36.2, 0, 37.5); lotus.rotation.y = 0.35; scene.add(lotus);
+  const flyer = makeFlyer(); flyer.position.set(-134.4, 0, -11.7); flyer.rotation.y = 0.7; scene.add(flyer);
+  const durians = makeDurians(); durians.position.set(-65, 0, 146); durians.rotation.y = Math.atan2(-6, 21) - Math.PI; durians.scale.set(0.85, 1, 0.85); scene.add(durians);   // Concert Hall, then the Theatre to its north
 
-  // Gardens by the Bay, behind MBS
+  // Gardens by the Bay, behind MBS (everything here is laid out around the Supertree Grove, moved by GD to its real spot)
+  const GD = [-10.3, -4];
   const trees = [];
   [[-10, -78, 9], [-4, -86, 10.5], [3, -74, 8], [9, -90, 7], [15, -80, 10], [21, -92, 8.5], [27, -76, 6.5], [33, -88, 9.5], [-16, -92, 7.5], [38, -96, 7]].forEach(([x, z, h], i) => {
-    const t = makeSupertree(h, 0.79 + (i % 3) * 0.04); t.position.set(x, 0, z); scene.add(t); trees.push(t);
+    const t = makeSupertree(h, 0.79 + (i % 3) * 0.04); t.position.set(x + GD[0], 0, z + GD[1]); scene.add(t); trees.push(t);
   });
   const gl = [];
-  for (let i = 0; i < 260; i++) { const a = R(0, Math.PI * 2), r = R(4, 40); gl.push(14 + Math.cos(a) * r, 0.95, -86 + Math.sin(a) * r * 0.9); }
+  for (let i = 0; i < 260; i++) { const a = R(0, Math.PI * 2), r = R(4, 40); gl.push(14 + GD[0] + Math.cos(a) * r, 0.95, -86 + GD[1] + Math.sin(a) * r * 0.9); }
   const glg = new THREE.BufferGeometry(); glg.setAttribute('position', new THREE.Float32BufferAttribute(gl, 3));
   scene.add(new THREE.Points(glg, new THREE.PointsMaterial({ color: '#ffd6a0', size: 0.22 })));
   // the OCBC Skyway: a yellow walkway curving between the Supertrees, 22 m up
   {
-    const arc = new THREE.CatmullRomCurve3([V3(2, -84), V3(6, -92), V3(13, -96), V3(20, -94), V3(25, -88), V3(24, -80), V3(18, -76)].map(v => v.setY(4.5)));
+    const arc = new THREE.CatmullRomCurve3([V3(2, -84), V3(6, -92), V3(13, -96), V3(20, -94), V3(25, -88), V3(24, -80), V3(18, -76)].map(v => v.set(v.x + GD[0], 4.5, v.z + GD[1])));
     const pts = arc.getSpacedPoints(80), rail = [], deck = [];
     for (let i = 0; i < pts.length; i++) {
       const t = arc.getTangentAt(i / (pts.length - 1)), n = new THREE.Vector3(-t.z, 0, t.x).multiplyScalar(0.28);
@@ -481,11 +483,12 @@ export function createBay(renderer, { pixel = false } = {}) {
     scene.add(new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: '#f6c46c' })));
     scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map(p => p.clone().setY(4.85))), new THREE.LineBasicMaterial({ color: '#ffcc4d' })));
   }
-  const d1 = makeDome(11, 5, 7); d1.position.set(46, 0, -82); scene.add(d1);
-  const d2 = makeDome(9, 5.5, 6); d2.position.set(62, 0, -92); scene.add(d2);
+  // the Flower Dome and the Cloud Forest, on the waterfront north-east of the grove
+  const d1 = makeDome(11, 5, 7); d1.position.set(-52.7, 0, -81.8); d1.rotation.y = -1.36; scene.add(d1);
+  const d2 = makeDome(9, 5.5, 6); d2.position.set(-51.5, 0, -114.4); scene.add(d2);
 
   // skylines and the Merlion's waterfront
-  const city = makeCity({ WS }); scene.add(city);
+  const city = makeOsmCity({ WS }); scene.add(city);
   const park = makeMerlionPark({ WS }); scene.add(park);
   const anims = [...mbs.userData.anim, ...city.userData.anim, ...park.userData.anim];
 
@@ -500,7 +503,7 @@ export function createBay(renderer, { pixel = false } = {}) {
   scene.add(ships);
 
   // bumboats
-  const boats = [[-60, 40, 0.7], [30, 56, -0.55], [70, 24, 0.45], [-20, 70, 0.35]].map(([x, z, v]) => {
+  const boats = [[-50, 80, 0.7], [30, 95, -0.55], [60, 72, 0.45], [-20, 108, 0.35]].map(([x, z, v]) => {   // across the open bay
     const b = makeBoat(); b.scale.setScalar(0.75); b.position.set(x, 0, z); b.rotation.y = v > 0 ? 0 : Math.PI; b.userData.v = v; scene.add(b); return b;
   });
 
@@ -519,7 +522,7 @@ export function createBay(renderer, { pixel = false } = {}) {
       removeStandIn(lotus);
     },
     onTrees: (holder, mats) => {
-      holder.position.set(14, 0.75, -86);
+      holder.position.set(14 + GD[0], 0.75, -86 + GD[1]);
       holder.rotation.y = 0.2;
       scene.add(holder);
       trees.forEach(removeStandIn);
@@ -545,7 +548,7 @@ export function createBay(renderer, { pixel = false } = {}) {
       ships.material.opacity = 0.75 + 0.1 * Math.sin(t * 1.3);
       shore.update(t, dt); fg.update(t);
       if (canopyMat) canopyMat.emissive.setHSL((0.82 + Math.sin(t * 0.05) * 0.05 + 1) % 1, 0.7, 0.55);
-      boats.forEach(b => { b.position.x += b.userData.v * dt; if (b.position.x > 92) b.position.x = -84; if (b.position.x < -84) b.position.x = 92; b.position.y = Math.sin(t * 1.4 + b.position.z) * 0.06; });
+      boats.forEach(b => { b.position.x += b.userData.v * dt; if (b.position.x > 84) b.position.x = -54; if (b.position.x < -54) b.position.x = 84; b.position.y = Math.sin(t * 1.4 + b.position.z) * 0.06; });
     },
   };
 }

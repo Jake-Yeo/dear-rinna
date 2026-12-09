@@ -215,20 +215,23 @@ export function makeMBS({ WS = 2.6 } = {}) {
   const mall = facadeMaterial({ kind: 'mall', cell: [0.55 * WS * 0.7, 0.5 * WS * 0.7], lit: 0.9, warm: 1, color: '#1a1d24', intensity: 1.0, hMax: 8 });
   anim.push(mall);
   const SH = [[-33, -9], [-9, 13], [13, 34], [34, 60]];   // roof bays, north → south
-  const body = new THREE.BoxGeometry(93, 2.4, 11); body.translate(13.5, 0.75 + 1.2, 10.5);
+  // (the real Shoppes run from the towers right out to the promenade, about 34 units)
+  const SZ0 = 12, SZ1 = 46;
+  const body = new THREE.BoxGeometry(93, 2.4, SZ1 - SZ0); body.translate(13.5, 0.75 + 1.2, (SZ0 + SZ1) / 2);
   body.setAttribute('bseed', new THREE.Float32BufferAttribute(new Float32Array(body.attributes.position.count).fill(55), 1));
   g.add(new THREE.Mesh(body, mall));
-  g.add(new THREE.Mesh(mergeGeometries(SH.map(([a, b], i) => shell(a + 0.3, b - 0.3, 5, 16.2, 3.1, i === 3 ? 3.2 : 2.5))), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+  g.add(new THREE.Mesh(mergeGeometries(SH.map(([a, b], i) => shell(a + 0.3, b - 0.3, SZ0, SZ1 + 0.2, 3.1, i === 3 ? 3.2 : 2.5))), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
   // tensile masts along the roof edge
   const masts = [];
-  for (let x = -32; x < 60; x += 2.3) masts.push(x, 2.9, 16.6, x, 5.6 + (rnd() < 0.5 ? 0.8 : 0), 16.6);
+  for (let x = -32; x < 60; x += 2.3) masts.push(x, 2.9, SZ1 + 0.6, x, 5.6 + (rnd() < 0.5 ? 0.8 : 0), SZ1 + 0.6);
   const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.Float32BufferAttribute(masts, 3));
   g.add(new THREE.LineSegments(mg, new THREE.LineBasicMaterial({ color: '#cfe0f2' })));
 
   // ── Crystal Pavilions on the water
   const glass = new THREE.MeshStandardMaterial({ color: '#0b0f1e', metalness: 0.9, roughness: 0.15, emissive: '#26303f', emissiveIntensity: 1, envMapIntensity: 1.4 });
   const pavLines = new THREE.LineBasicMaterial({ color: '#cfe0f2' });
-  [[-8, 20.5, 6, 2.6, 4, 1.3, 0.25], [30, 20, 5, 2.2, 3.6, -1.1, -0.2]].forEach(([x, z, w, h, d, sk, rot]) => {
+  // where they really float, just off the promenade (Crystal Pavilion North, and the Apple store's dome to the south)
+  [[-11.5, 55.2, 6, 2.6, 4, 1.3, 0.25], [32.1, 59, 5, 2.2, 3.6, -1.1, -0.2]].forEach(([x, z, w, h, d, sk, rot]) => {
     const geo = pavilion(w, h, d, sk);
     const m = new THREE.Mesh(geo, glass); m.position.set(x, 0, z); m.rotation.y = rot; g.add(m);
     const l = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), pavLines); l.position.copy(m.position); l.rotation.y = rot; g.add(l);

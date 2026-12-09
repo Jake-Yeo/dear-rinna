@@ -5,3 +5,4 @@ dist/
 worker/links.txt
 worker/.wrangler/
 worker/node_modules/
+data/marina-bay-osm.json

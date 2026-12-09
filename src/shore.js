@@ -8,16 +8,12 @@ let S = 777;
 const rnd = () => ((S = (S * 16807) % 2147483647) / 2147483647);
 const R = (a, b) => a + rnd() * (b - a);
 
-// The whole shoreline of Marina Bay as one loop (x, z): west shore from the Merlion south past
-// Clifford Pier to MBFC, along Marina Boulevard, MBS's Event Plaza, the ArtScience promontory,
-// the Helix landing, the Esplanade, and back round the river mouth to the Merlion.
-export const BAY = [
-  [-77, 122], [-70, 127], [-62, 133], [-50, 140], [-32, 146], [-8, 151], [24, 153], [60, 151], [96, 145], [124, 134], [138, 116],
-  [136, 88], [126, 60], [112, 34], [96, 16], [80, 4], [66, -2], [56, 2], [42, 6], [24, 7], [0, 7.5], [-24, 7], [-31, 6],
-  [-36, 10], [-40, 15], [-46, 13], [-50, 8], [-58, 10], [-80, 22], [-96, 32], [-108, 40], [-118, 56], [-124, 76], [-126, 96],
-  [-122, 112], [-110, 124], [-96, 130], [-86, 128],
-];
-const FAR_SHORE = BAY;
+// The real shoreline, from OpenStreetMap (see osmcity.js and scripts/osm.py). BAY is the open water of the bay
+// itself, between the Merlion and Marina Bay Sands, as a loop of [x, z]: the lanterns float on it.
+import { MAP } from './osmcity.js';
+import { MERLION } from './merlion.js';
+const pairs = r => { const p = []; for (let i = 0; i < r.length; i += 2) p.push([r[i], r[i + 1]]); return p; };
+export const BAY = pairs(MAP.bay);
 const LAND_Y = 0.75;
 
 function smoothOutline(pts, step = 1.5, closed = false) {
@@ -41,30 +37,28 @@ function lightPoolTexture() {
 
 export function createShore(scene) {
   const root = new THREE.Group(); scene.add(root);
-  const LOOP = [...BAY].reverse();   // land on the right of travel
-  const outline = smoothOutline(LOOP, 1.5, true);
-
-  // ── land behind the far shore: one big plane with the bay cut out of it
-  const shape = new THREE.Shape();
-  // land stops ~1.3 km out, so the open sea of the Singapore Strait shows at the horizon
-  shape.moveTo(-1200, 260); shape.lineTo(-1200, -1200); shape.lineTo(1200, -1200); shape.lineTo(1200, 260); shape.lineTo(-1200, 260);
-  const hole = new THREE.Path();
-  hole.moveTo(outline[0].x, -outline[0].z);
-  outline.forEach(p => hole.lineTo(p.x, -p.z));
-  hole.lineTo(outline[0].x, -outline[0].z);
-  shape.holes.push(hole);
-  const landGeo = new THREE.ShapeGeometry(shape, 1);
+  // ── the land: everything that isn't water, as far as the map goes (past the Gardens it stops: the open sea)
+  const shapes = MAP.land.map(([ext, ...holes]) => {
+    const sh = new THREE.Shape(pairs(ext).map(([x, z]) => new THREE.Vector2(x, -z)));
+    sh.holes = holes.map(h => new THREE.Path(pairs(h).map(([x, z]) => new THREE.Vector2(x, -z))));
+    return sh;
+  });
+  const landGeo = new THREE.ShapeGeometry(shapes, 1);
   landGeo.rotateX(-Math.PI / 2);
   const land = new THREE.Mesh(landGeo, new THREE.MeshStandardMaterial({ color: '#0c0e11', roughness: 0.95, emissive: '#ffffff', emissiveMap: lightPoolTexture(), emissiveIntensity: 0.22 }));
   land.position.y = LAND_Y;
   root.add(land);
 
-  // ── embankment wall along the far shore, catching the promenade light
-  const wallPos = [], wallUv = [];
-  for (let i = 0; i < outline.length; i++) {
-    const a = outline[i], b = outline[(i + 1) % outline.length];
-    wallPos.push(a.x, -0.4, a.z, b.x, -0.4, b.z, b.x, LAND_Y, b.z, a.x, -0.4, a.z, b.x, LAND_Y, b.z, a.x, LAND_Y, a.z);
-    wallUv.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
+  // ── embankment walls along the real water's edge, catching the promenade light
+  const wallPos = [], wallUv = [], edgeLines = [];
+  for (const line of MAP.shore) {
+    const p = pairs(line);
+    for (let i = 0; i < p.length - 1; i++) {
+      const [ax, az] = p[i], [bx, bz] = p[i + 1];
+      wallPos.push(ax, -0.4, az, bx, -0.4, bz, bx, LAND_Y, bz, ax, -0.4, az, bx, LAND_Y, bz, ax, LAND_Y, az);
+      wallUv.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
+      edgeLines.push(ax, LAND_Y + 0.02, az, bx, LAND_Y + 0.02, bz);
+    }
   }
   const wallGeo = new THREE.BufferGeometry();
   wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(wallPos, 3));
@@ -72,25 +66,17 @@ export function createShore(scene) {
   wallGeo.computeVertexNormals();
   root.add(new THREE.Mesh(wallGeo, new THREE.MeshStandardMaterial({ color: '#6d665c', roughness: 0.8, emissive: '#c79a6a', emissiveIntensity: 0.32, side: THREE.DoubleSide })));
   // a thin bright line where the promenade edge catches the lamps
-  root.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(outline.map(p => new THREE.Vector3(p.x, LAND_Y + 0.02, p.z))), new THREE.LineBasicMaterial({ color: '#e9c896', transparent: true, opacity: 0.6 })));
+  const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(edgeLines, 3));
+  root.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: '#e9c896', transparent: true, opacity: 0.6 })));
 
-  // ── promenade lamps, rain trees set back from the edge, palms along the MBS promenade
-  const loop2 = outline.map(p => [p.x, p.z]); loop2.push(loop2[0]);
-  const nearMerlion = (x, z) => Math.hypot(x + 78, z - 121) < 16;
-  const mbsFront = (x, z) => x > -36 && x < 62 && z > -14 && z < 9;
-  root.add(lamps(along(loop2, 3.2, -1.1).filter(([x, z]) => !nearMerlion(x, z)).map(([x, z]) => [x, LAND_Y, z])));
-  const rt = along(loop2, 5.5, -5, 1.2).filter(([x, z]) => !mbsFront(x, z) && !nearMerlion(x, z) && !(x < -30 && x > -56 && z < 20 && z > -2) && rnd() < 0.8);
-  // parks: behind the Merlion, the Esplanade waterfront, Bayfront and the Gardens around the grove
-  for (let i = 0; i < 40; i++) rt.push([R(-100, -84), R(126, 150)]);
-  for (let i = 0; i < 40; i++) rt.push([R(-150, -128), R(36, 80)]);
-  for (let i = 0; i < 160; i++) { const x = R(-40, 110), z = R(-150, -30); if (Math.hypot(x - 14, z + 86) < 16 || (x > 38 && x < 72 && z > -100 && z < -74)) continue; rt.push([x, z]); }
-  for (let i = 0; i < 40; i++) rt.push([R(-90, -60), R(-40, 0)]);
-  root.add(rainTrees(rt.map(([x, z]) => [x, LAND_Y, z])));
+  // ── promenade lamps along the water, rain trees set back from it and in the parks, palms along the MBS promenade
+  const nearMerlion = (x, z, r) => Math.hypot(x - MERLION.x, z - MERLION.z) < r;
+  root.add(lamps(pairs(MAP.lamps).filter(([x, z]) => !nearMerlion(x, z, 9)).map(([x, z]) => [x, LAND_Y, z])));
+  const [gx, gz] = MAP.marks.grove;   // the Supertree Grove keeps its own clearing
+  root.add(rainTrees(pairs(MAP.trees).filter(([x, z]) => !nearMerlion(x, z, 11) && Math.hypot(x - gx, z - gz) > 22).map(([x, z]) => [x, LAND_Y, z])));
   const pl = [];
-  for (let x = -30; x < 60; x += 3.1) pl.push([x, LAND_Y, 5.4 + (Math.round(x) % 2) * 0.3]);
-  for (let x = -26; x < 58; x += 6.2) pl.push([x + 1.5, LAND_Y, 1.0]);
+  for (let x = -28; x < 58; x += 3.1) pl.push([x, LAND_Y, 35.4 + (Math.round(x) % 2) * 0.3]);
   root.add(palms(pl));
-  root.add(lamps(pl.filter((_, i) => i % 2).map(([x, y, z]) => [x + 1.5, y, z - 0.6]), { h: 1.1 }));
 
   // ── traffic: headlights one way, tail lights the other, along roads behind the promenades
   const roads = [];
@@ -104,18 +90,18 @@ export function createShore(scene) {
     }
     return new THREE.CatmullRomCurve3(path);
   };
-  roads.push(roadFrom(BAY.slice(9, 18).reverse(), 16));                   // Marina Boulevard
-  roads.push(roadFrom(BAY.slice(29, 36).reverse(), 14));                  // Raffles Avenue
-  roads.push(roadFrom(BAY.slice(1, 10).reverse(), 12));                   // Collyer Quay, past The Fullerton
-  roads.push(roadFrom([[-60, -120], [0, -128], [60, -122], [140, -110]], 0, 0.9));   // Bayfront Avenue behind MBS
+  // the roads that run round the bay, a block back from the water (from the map), and Bayfront Avenue behind MBS
+  for (const line of MAP.roads) roads.push(roadFrom(pairs(line), 0));
+  roads.push(roadFrom([[-110, -46], [0, -46], [110, -42]], 0, 0.9));
   // an elevated expressway far to the left, like the Benjamin Sheares Bridge
   roads.push(new THREE.CatmullRomCurve3([new THREE.Vector3(-460, 4.5, -260), new THREE.Vector3(-300, 5.5, -200), new THREE.Vector3(-170, 5.5, -170), new THREE.Vector3(-60, 4.5, -230)]));
+  const EXPRESS = roads.length - 1;
   const CARS = 360;
   const carPos = new Float32Array(CARS * 3), carCol = new Float32Array(CARS * 3);
   const cars = [];
   for (let i = 0; i < CARS; i++) {
     const r = i % roads.length, dir = rnd() < 0.5 ? 1 : -1;
-    cars.push({ r, t: rnd(), v: dir * R(0.006, 0.014) * (r === 4 ? 0.5 : 1), lane: dir });
+    cars.push({ r, t: rnd(), v: dir * R(0.006, 0.014) * (r === EXPRESS ? 0.5 : 1), lane: dir });
     const white = dir > 0;
     carCol.set(white ? [1, 0.95, 0.85] : [1, 0.12, 0.08], i * 3);
   }
@@ -126,10 +112,10 @@ export function createShore(scene) {
   carPts.frustumCulled = false;
   root.add(carPts);
   // streetlights along the expressway
-  const ex = roads[4].getSpacedPoints(120).map(p => [p.x, p.y + 1.4, p.z]).flat();
+  const ex = roads[EXPRESS].getSpacedPoints(120).map(p => [p.x, p.y + 1.4, p.z]).flat();
   const exGeo = new THREE.BufferGeometry(); exGeo.setAttribute('position', new THREE.Float32BufferAttribute(ex, 3));
   root.add(new THREE.Points(exGeo, new THREE.PointsMaterial({ color: '#ffb766', size: 0.5 })));
-  const deck = new THREE.Mesh(new THREE.TubeGeometry(roads[4], 160, 0.6, 4), new THREE.MeshStandardMaterial({ color: '#17191d', emissive: '#3a2a1a', emissiveIntensity: 0.4 }));
+  const deck = new THREE.Mesh(new THREE.TubeGeometry(roads[EXPRESS], 160, 0.6, 4), new THREE.MeshStandardMaterial({ color: '#17191d', emissive: '#3a2a1a', emissiveIntensity: 0.4 }));
   root.add(deck);
 
   // ── mist lying low over the water
