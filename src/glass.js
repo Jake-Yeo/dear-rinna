@@ -163,12 +163,15 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
       float index = floor(fract(vTint*7.13+faceFamily*.438)*sheet.x*sheet.y);
       // Each rectified photograph contains a different number of storeys.
       float rows[8]=float[8](46.,45.,43.,10.,24.,24.,26.,16.);
-      float signedWidth=dot(vGlassWorld.xz,wallRight);
-      vec2 samplePos=vec2(signedWidth/(7.+vTint*5.),vBays.y/(baySize.y*${kind==='hotel'?'44.':'rows[int(index)]'}))+vTint;
+      // Read the photograph once per pane, at the pane's centre: some source photos are oblique, and sampled
+      // continuously their floors run diagonally across the real window grid (a crawling hatch as you move).
+      vec2 bayOffset=vec2(vTint*${BAYS}.,fract(vTint*37.)*${FLOORS}.), bayScale=baySize*vec2(.87+.24*vTint,1.);
+      vec2 paneCentre=(vec2((floor(bays.x*2.)+.5)*.5,floor(bays.y)+.5)-bayOffset)*bayScale;
+      vec2 samplePos=vec2(paneCentre.x/(7.+vTint*5.),paneCentre.y/(baySize.y*${kind==='hotel'?'44.':'rows[int(index)]'}))+vTint;
       ${sands ? 'index=floor(vHotelUV.x); samplePos=vec2(fract(vHotelUV.x),vHotelUV.y);' : ''}
       vec2 cellUV=vec2(mod(index,sheet.x),floor(index/sheet.x));
       vec2 photoUV=(cellUV+.008+.984*fract(samplePos))/sheet;
-      vec3 facade=textureGrad(elevations,photoUV,dFdx(samplePos)/sheet,dFdy(samplePos)/sheet).rgb;
+      vec3 facade=textureLod(elevations,photoUV,1.5+log2(1.+distanceToGlass*.02)).rgb;
       // Measured storey spacing governs every pane even when a source photo is
       // oblique or soft. The photograph assigns tenant occupancy and lamp chromaticity.
       float photoLum=dot(facade,vec3(.2126,.7152,.0722));
@@ -214,30 +217,15 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
       vec2 outward=normalize(vFace.xz+vec2(.0001));
       vec2 surfaceUV=(vGlassWorld.xz-region.xy)/region.z;
       if(side>.01 && all(greaterThan(surfaceUV,vec2(.01))) && all(lessThan(surfaceUV,vec2(.99)))){
-        vec3 from=vGlassWorld+vec3(outward.x,0.,outward.y)*.85;
-        vec3 ray=reflect(-viewDir,n); float prev=0.;
+        // The lit street mirrored in the glass: the reflected ray meets the ground plane exactly, so the
+        // reflection stays smooth and steady as the camera moves (the towers come from the city environment map).
+        vec3 ray=reflect(-viewDir,n);
         vec3 nearRadiance=vec3(0.); float hit=0.;
-        for(int i=0;i<10;i++){
-          float d=1.2+float(i)*.9+float(i*i)*.48;
-          vec3 q=from+ray*d; vec2 uv=(q.xz-region.xy)/region.z;
-          vec3 block=texture2D(buildingField,uv).rgb;
-          if(q.y<.8 || block.r*85.>q.y+.16){
-            float lo=prev,hi=d;
-            for(int j=0;j<3;j++){
-              float mid=(lo+hi)*.5; vec3 m=from+mid*ray;
-              if(m.y<.8 || texture2D(buildingField,(m.xz-region.xy)/region.z).r*85.>m.y+.16)hi=mid;else lo=mid;
-            }
-            q=from+ray*hi; uv=(q.xz-region.xy)/region.z;
-            block=texture2D(buildingField,uv).rgb;
-            if(q.y<.81) nearRadiance=vec3(.010,.012,.014)+texture2D(street,uv).rgb*1.7;
-            else{
-              vec2 mirrored=vec2(dot(q.xz,vec2(.83,.56))/.63,q.y/.78)/vec2(${BAYS}.,${FLOORS}.)+block.gb*7.;
-              nearRadiance=textureLod(suites,mirrored,2.7+hi*.045).rgb*1.25+vec3(.013,.019,.025);
-            }
-            hit=(1.-smoothstep(38.,56.,hi))*(1.-smoothstep(85.,220.,distanceToGlass));
-            break;
-          }
-          prev=d;
+        if(ray.y<-.02){
+          float d=(vGlassWorld.y-.8)/(-ray.y);
+          vec3 q=vGlassWorld+ray*d; vec2 uv=(q.xz-region.xy)/region.z;
+          nearRadiance=vec3(.010,.012,.014)+texture2D(street,uv).rgb*1.7;
+          hit=(1.-smoothstep(30.,60.,d))*(1.-smoothstep(85.,220.,distanceToGlass))*smoothstep(-.02,-.12,ray.y);
         }
         float fres=.10+.67*grazing;
         reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,nearRadiance*fres,hit*(1.-frame*.73));

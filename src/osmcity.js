@@ -110,6 +110,10 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
       let cx = 0, cz = 0; for (const [px, pz] of out) { cx += px; cz += pz; } cx /= out.length; cz /= out.length;
       if (Math.hypot(cx - LPS[0], cz - LPS[1]) < LPS[2] * 0.8) continue;
     }
+    {                                                                 // the Supreme Court's drum and dome are modelled in civic.js
+      let cx = 0, cz = 0; for (const [px, pz] of out) { cx += px; cz += pz; } cx /= out.length; cz /= out.length;
+      if (Math.hypot(cx + 38.45, cz - 223.1) < 1.2 && out.length > 8) continue;
+    }
     const hs = (holes || []).map(h => { const p = ring(h); if (area(p) > 0) p.reverse(); return p; });
     const terrain = terrainMetres(out[0][0], out[0][1]) / MAP.S;
     const y0 = LAND_Y + terrain + base - 0.05, y1 = LAND_Y + terrain + top;
@@ -227,6 +231,8 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
   // the wider city out to the horizon (every building of 8 storeys or more, up to ~13 km away), as plain lit boxes
   // with the same windows: from this far the shape that matters is the skyline
   (MAP.far || []).forEach(([cx, cz, L, Wd, ang, top, kind], i) => {
+    // the Esplanade's two durians are modelled (scene.js): the far-city filler must not box them in
+    if (Math.hypot(cx + 65, cz - 146) < 4 || Math.hypot(cx + 84.5, cz - 146) < 4) return;
     const seed = (i * 7919) % 997;
     const k = kind === 4 ? 4 + (seed % 2) : seed % 4;
     const c = Math.cos(ang), sn = Math.sin(ang), hl = L / 2, hw = Wd / 2;

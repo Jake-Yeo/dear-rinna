@@ -44,7 +44,7 @@ export function gardenTerrain(canPlant, grove) {
       const rolling = 0.51 + 0.26 * Math.sin(x * 0.09 + z * 0.05) + 0.2 * Math.sin(z * 0.14 - x * 0.03);
       const h = (heights[k] = rolling * THREE.MathUtils.smoothstep(field[k], 2.1, 13));
       pos.push(x, 0.745 + h, z);
-      shade.set('#294331').multiplyScalar(0.69 + rolling * 0.44);
+      shade.set('#141c14').multiplyScalar(0.7 + rolling * 0.5);   // dark night turf, as the lawns
       colors.push(shade.r, shade.g, shade.b);
       if (i && j && Math.max(h, heights[k - 1], heights[k - nx], heights[k - nx - 1]) > 0.005)
         indices.push(k - nx - 1, k - 1, k, k - nx - 1, k, k - nx);
@@ -56,7 +56,7 @@ export function gardenTerrain(canPlant, grove) {
   geometry.computeVertexNormals();
   const mesh = new THREE.Mesh(
     geometry,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, emissive: '#101a13' }),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, emissive: '#020302' }),
   );
   mesh.name = 'Bay South planted slopes';
   function height(x, z) {

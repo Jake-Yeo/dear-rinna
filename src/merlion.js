@@ -40,12 +40,7 @@ function statue() {
   const cream = new THREE.Color('#fff8ec'), shade = new THREE.Color('#f3dcb8'), deep = new THREE.Color('#d9b48a');
   const shadeBy = (c, x, y, z) => { const k = THREE.MathUtils.clamp(0.35 + y * 0.25, 0, 1); c.copy(deep).lerp(shade, k).lerp(cream, k * k); };
 
-  // wave plinth: stacked, scalloped rings in blue
-  for (let i = 0; i < 3; i++) {
-    const g = new THREE.CylinderGeometry(1.15 - i * 0.22, 1.25 - i * 0.22, 0.22, 12, 1);
-    g.translate(0, 0.11 + i * 0.2, 0.05 * i);
-    parts.push(colored(g, (c, x, y) => c.set(i % 2 ? '#2c5a9c' : '#4f6a8f').multiplyScalar(0.8 + 0.4 * (y > 0.11 + i * 0.2 ? 1 : 0))));
-  }
+  // (the wave base and pedestal are built separately: see waveBase())
   // fish body: an S of tapering segments, belly towards the bay
   const spine = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0.55, 0.15), new THREE.Vector3(0, 1.0, 0.1), new THREE.Vector3(0, 1.45, 0.02), new THREE.Vector3(0, 1.8, 0.05)]);
   for (let k = 0; k < 7; k++) {
@@ -100,10 +95,9 @@ function loadModel() {
       const pos = new Float32Array(p.count * 3);
       for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).multiplyScalar(MERLION_H); pos.set([v.x, v.y, v.z], i * 3); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      const waves = o.name.includes('waves') || o.parent?.name?.includes('waves');
+      if (o.name.includes('waves') || o.parent?.name?.includes('waves')) return;   // replaced by waveBase(), built from photos
       parts.push(colored(g, (c, x, y) => {
-        if (waves) c.set('#4f6a8f').lerp(new THREE.Color('#8aa6c8'), THREE.MathUtils.clamp(y / 0.3, 0, 1));
-        else c.set('#b9ae9f').lerp(new THREE.Color('#e4ddd0'), THREE.MathUtils.clamp((y - 0.4) / 3.2, 0, 1));   // pale cement-fondue stone; the floodlights do the shading
+        c.set('#b9ae9f').lerp(new THREE.Color('#e4ddd0'), THREE.MathUtils.clamp((y - 0.4) / 3.2, 0, 1));   // pale cement-fondue stone; the floodlights do the shading
       }, false));
     });
     // one smooth statue: shared vertices, normals creased only at real edges, lit per pixel by its floodlights
@@ -115,6 +109,61 @@ function loadModel() {
     mat.userData.statueSpace = true;
     ok(new THREE.Mesh(geo, mat));
   }, undefined, fail));
+}
+
+// The base as it really is (from night photos of Merlion Park): the statue rises out of a long, low
+// wave of horizontal cement ridges that sweeps up behind it, the same pale stone as the statue, set on a
+// dark granite pedestal that lifts it above the promontory. Built facing −z like the statue.
+const PEDESTAL_H = 1.3 / map.S, WAVE_H = 1.15 / map.S, LIFT = PEDESTAL_H + WAVE_H * 0.82;
+function waveBase() {
+  const g = new THREE.Group();
+  const M = 1 / map.S;
+  // footprint: a rounded teardrop, blunt at the front (towards the bay), drawn out behind into the tail of the wave
+  const outline = (s, back) => {
+    const sh = new THREE.Shape(), N = 48;
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2, cx = Math.sin(a), cz = -Math.cos(a);   // cz −1 front … +1 back
+      const half = cz > 0 ? 3.9 * M * back : 2.6 * M;                         // longer behind than in front
+      const wide = 2.55 * M * (1 - 0.28 * Math.max(0, cz) * Math.max(0, cz));  // narrows into the tail
+      const p = new THREE.Vector2(cx * wide * s, cz * half * s);
+      i ? sh.lineTo(p.x, p.y) : sh.moveTo(p.x, p.y);
+    }
+    return sh;
+  };
+  // the pedestal: dark polished granite with a slim lighter coping
+  const ped = new THREE.ExtrudeGeometry(outline(1.08, 1.02), { depth: PEDESTAL_H - 0.02, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 2, curveSegments: 4 });
+  ped.rotateX(Math.PI / 2); ped.translate(0, PEDESTAL_H - 0.012, 0);
+  const granite = new THREE.MeshStandardMaterial({ color: '#2b2a2c', roughness: 0.38, metalness: 0.05, envMapIntensity: 0.9 });
+  const pm = new THREE.Mesh(ped, granite); pm.receiveShadow = true; g.add(pm);
+  const cope = new THREE.ExtrudeGeometry(outline(1.11, 1.04), { depth: 0.012, bevelEnabled: false, curveSegments: 4 });
+  cope.rotateX(Math.PI / 2); cope.translate(0, PEDESTAL_H + 0.012, 0);
+  g.add(new THREE.Mesh(cope, new THREE.MeshStandardMaterial({ color: '#58544f', roughness: 0.5 })));
+  // the wave: stacked rounded ridges, each a little smaller and set further back, so the crest climbs
+  // away from the bay; between them the deep grooves the floodlights can't reach
+  const ridges = [], RN = 6, rh = WAVE_H / RN;
+  for (let i = 0; i < RN; i++) {
+    const t = i / (RN - 1), s = 1 - 0.13 * t;
+    const geo = new THREE.ExtrudeGeometry(outline(s, 1 - 0.1 * t), { depth: rh * 0.35, bevelEnabled: true, bevelThickness: rh * 0.32, bevelSize: rh * 0.3, bevelSegments: 4, curveSegments: 6 });
+    geo.rotateX(Math.PI / 2);
+    // each ridge tilts up towards the back, so the bands read as a breaking wave, not a cake
+    const pos = geo.attributes.position;
+    for (let k = 0; k < pos.count; k++) {
+      const z = pos.getZ(k);
+      pos.setY(k, pos.getY(k) + PEDESTAL_H + rh * (i + 0.7) + Math.max(0, z) * 0.09 * (1 + t) - Math.max(0, -z) * 0.03);
+      pos.setZ(k, z + t * 0.35 * M);
+    }
+    geo.deleteAttribute('uv'); geo.deleteAttribute('normal');
+    ridges.push(geo);
+  }
+  let wave = mergeGeometries(ridges);
+  wave = mergeVertices(wave, 1e-4); wave.computeVertexNormals();
+  const cement = floodlit(new THREE.MeshStandardMaterial({ color: '#cfc8bb', roughness: 0.8, emissive: '#0b0b0d', envMapIntensity: 0.45 }),
+    // in base space: the ground projectors in front, a cool uplight along each side (as on the real base), the bay glow behind
+    [[0, PEDESTAL_H * 0.4, -1.9, 1.0, 0.92, 0.8, 1.7], [-1.2, PEDESTAL_H, -0.2, 0.62, 0.72, 0.95, 1.0], [1.2, PEDESTAL_H, -0.2, 0.62, 0.72, 0.95, 1.0], [0, 2, 2.5, 0.12, 0.15, 0.25, 4]]);
+  cement.userData.baseSpace = true;
+  const wm = new THREE.Mesh(wave, cement); wm.castShadow = wm.receiveShadow = true; g.add(wm);
+  g.userData.cement = cement;
+  return g;
 }
 
 // the jet of water from the Merlion's mouth: a stream of droplets on a parabola into the bay
@@ -148,22 +197,26 @@ export function makeMerlionPark({ WS = 2.6 } = {}) {
   const root = new THREE.Group(), anim = [];
 
   const m = new THREE.Group();
+  const base = waveBase(); m.add(base);
+  const up = new THREE.Group(); up.position.y = LIFT; m.add(up);   // the statue stands on the wave, on the pedestal
   const simple = statue();
-  m.add(simple);
-  let j = jet(); m.add(j);
+  up.add(simple);
+  let j = jet(new THREE.Vector3(0, MERLION_H * .87 + LIFT, -MERLION_H * .24)); m.add(j);
   // the detailed sculpted Merlion (simplified from a 260k-triangle model to about 15k), swapped in once loaded
   loadModel().then(model => {
-    m.remove(simple); m.add(model);
+    up.remove(simple); up.add(model);
     // its floodlights were set in statue space: carry them to where the statue stands
     m.updateMatrixWorld(true);
     if (model.material.userData.statueSpace) { model.material.userData.lampP.forEach(v => v.applyMatrix4(model.matrixWorld)); model.material.userData.statueSpace = false; }
-    m.remove(j); j.traverse(o=>{o.geometry.dispose();o.material.dispose();}); j = jet(new THREE.Vector3(0, 0.878 * MERLION_H + 0.02, -0.238 * MERLION_H - 0.05)); m.add(j);
+    m.remove(j); j.traverse(o=>{o.geometry.dispose();o.material.dispose();}); j = jet(new THREE.Vector3(0, 0.878 * MERLION_H + 0.02 + LIFT, -0.238 * MERLION_H - 0.05)); m.add(j);
   }).catch(e => console.warn('merlion model', e));
   const splash = new THREE.Mesh(new THREE.CircleGeometry(0.28, 28), new THREE.MeshBasicMaterial({ color: '#8aa6c8', transparent: true, opacity: 0.22, depthWrite:false }));
   splash.rotation.x = -Math.PI / 2; splash.position.set(0, 0.02 - LAND_Y, -5.15); m.add(splash);
   m.position.set(MERLION.x, LAND_Y, MERLION.z);
   m.rotation.y = MERLION.rot;
   root.add(m);
+  m.updateMatrixWorld(true);
+  base.userData.cement.userData.lampP.forEach(v => v.applyMatrix4(base.matrixWorld));
   // Small recessed projectors at the plinth; the bright part is the lens.
   const bezel=new THREE.MeshStandardMaterial({color:'#383a3c',roughness:.62,metalness:.32});
   const lens=new THREE.MeshStandardMaterial({color:'#ead8b9',emissive:'#ffe7c7',emissiveIntensity:1.8});

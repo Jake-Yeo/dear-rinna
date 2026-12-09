@@ -22,9 +22,10 @@ function paint() {
   // paving everywhere to start with: grey granite, a little warm
   g.fillStyle = '#121216'; g.fillRect(0, 0, N, N);
   // parks and lawns (from the map, when it has them), else grass round the trees
-  const lawn = '#203124';
+  // grass at night: barely green at all until a lamp reaches it (the shader adds the blades, the patchiness and the mowing)
+  const lawn = '#121a13';
   for (const [kind, ...rings] of landscape.parks) {
-    g.fillStyle = kind === 1 ? '#2c4834' : kind === 2 ? '#1e2b2e' : kind === 3 ? '#232c22' : lawn;
+    g.fillStyle = kind === 1 ? '#131d14' : kind === 2 ? '#1e2b2e' : kind === 3 ? '#121811' : lawn;
     g.beginPath();
     for (const r of rings) pairs(r).forEach(([x, z], i) => { const [u, v] = P(x, z); i ? g.lineTo(u, v) : g.moveTo(u, v); });
     g.fill('evenodd');
@@ -61,6 +62,32 @@ function paint() {
   g.lineCap = 'round';
   g.strokeStyle = '#1e1e22'; for (const r of roads) { g.lineWidth = px(r.w + 0.5); poly(r.pts, false); g.stroke(); }
   g.strokeStyle = '#0b0b0d'; for (const r of roads) { g.lineWidth = px(r.w); poly(r.pts, false); g.stroke(); }
+  // Crisp edges. The painted map is about 1.75 m a pixel, so every lawn, kerb and road edge in it smears over
+  // a couple of metres. Draw the same shapes again as coverage masks (red: grass, green: road with kerb,
+  // blue: asphalt); the shader cuts each one at half coverage, anti-aliased to the screen pixel, so edges stay
+  // sharp however close the camera comes, and diagonal and curved edges stay smooth.
+  const layer = () => { const k = document.createElement('canvas'); k.width = k.height = N; const x = k.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, N, N); x.lineJoin = x.lineCap = 'round'; return [k, x]; };
+  const trace = (x, pts, close = true) => { x.beginPath(); pts.forEach(([px_, pz], i) => { const [u, v] = P(px_, pz); i ? x.lineTo(u, v) : x.moveTo(u, v); }); if (close) x.closePath(); };
+  const [lawnC, lx_] = layer(), [kerbC, kx_] = layer(), [asphC, ax_] = layer();
+  lx_.fillStyle = '#f00';
+  for (const [kind, ...rings] of landscape.parks) {
+    if (kind === 2) continue;
+    lx_.beginPath();
+    for (const r of rings) pairs(r).forEach(([x, z], i) => { const [u, v] = P(x, z); i ? lx_.lineTo(u, v) : lx_.moveTo(u, v); });
+    lx_.fill('evenodd');
+  }
+  lx_.strokeStyle = '#000'; lx_.lineWidth = px(2.2);
+  for (const b of localBuildings) { trace(lx_, pairs(b[4])); lx_.stroke(); }
+  for (const [, w, flat] of landscape.paths) { lx_.lineWidth = px(w); trace(lx_, pairs(flat), false); lx_.stroke(); }
+  kx_.strokeStyle = '#0f0'; ax_.strokeStyle = '#00f';
+  for (const r of roads) {
+    lx_.lineWidth = kx_.lineWidth = px(r.w + 0.5); ax_.lineWidth = px(r.w);
+    trace(lx_, r.pts, false); lx_.stroke(); trace(kx_, r.pts, false); kx_.stroke(); trace(ax_, r.pts, false); ax_.stroke();
+  }
+  const mc_ = document.createElement('canvas'); mc_.width = mc_.height = N;
+  const mx_ = mc_.getContext('2d'); mx_.fillStyle = '#000'; mx_.fillRect(0, 0, N, N);
+  mx_.globalCompositeOperation = 'lighter'; for (const k of [lawnC, kerbC, asphC]) { mx_.drawImage(k, 0, 0); k.width = k.height = 1; }
+  EDGES = new THREE.CanvasTexture(mc_); EDGES.flipY = false; EDGES.anisotropy = 4;
   // light: warm sodium pools along the roads, whiter under the street and promenade lamps
   const lightCanvas = document.createElement('canvas');
   lightCanvas.width = lightCanvas.height = N;
@@ -169,9 +196,11 @@ export function groundMaterial() {
       #include <shadowmap_pars_fragment>
       #include <shadowmask_pars_fragment>
       ${pointIrradiance}
-      uniform sampler2D map, scans, districts; uniform vec3 region;
+      uniform sampler2D map, scans, districts, edges, lampMap; uniform vec3 region;
       varying vec3 vW;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+      float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+        return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
       void main() {
         vec2 uv = (vW.xz - region.xy) / region.z;
         vec3 painted = texture2D(map, uv).rgb;
@@ -179,6 +208,14 @@ export function groundMaterial() {
         vec3 far = texture2D(districts, clamp(districtUV,.001,.999)).rgb;
         float inside = smoothstep(0., 0.03, min(min(uv.x, uv.y), min(1. - uv.x, 1. - uv.y)));
         vec3 col = mix(far, painted, inside);
+        // cut the lawns, kerbs and asphalt out of their sharp masks; each side takes its own surface plus the lamp light
+        vec3 cover = texture2D(edges, uv).rgb;
+        vec3 cw = max(fwidth(cover), vec3(1e-4));
+        vec3 cut = clamp((cover - .5) / cw * .75 + .5, 0., 1.) * inside;
+        vec3 lamp = texture2D(lampMap, uv).rgb;
+        col = mix(col, vec3(.0068, .0068, .0083) + lamp, cut.g);    // kerb
+        col = mix(col, vec3(.0034, .0034, .0040) + lamp, cut.b);    // asphalt
+        col = mix(col, vec3(.0068, .0148, .0070) + lamp * vec3(.95, 1.05, .8), cut.r);    // grass
         // the moon's shadows: buildings and trees darken the ground behind them (the lamp pools still glow)
         float lum = dot(col, vec3(0.3, 0.55, 0.15));
         float sh = getShadowMask();
@@ -187,9 +224,27 @@ export function groundMaterial() {
         // Scanned paving and turf use their physical tile sizes. Mipmaps integrate
         // them at grazing angles; individual grains disappear naturally in the distance.
         vec3 tile = texture2D(scans, vW.xz / .47).rgb;
-        float lawn = smoothstep(.002,.012,painted.g - max(painted.r, painted.b));
-        col *= mix(.69 + .57 * tile.g, .60 + .75 * tile.b, lawn);
-        col += pointIrradiance(vW,vec3(0.,1.,0.)) * mix(vec3(.11,.095,.08),vec3(.036,.066,.037),lawn);
+        float lawn = cut.r;
+        // turf: the scanned blades, then patchiness at two scales (worn, damp and thick patches), all fading
+        // into an even tone with distance, as the eye can't resolve blades far off
+        float fpx = length(fwidth(vW.xz));
+        float near = 1. - smoothstep(.15, .9, fpx);
+        float mottle = .62 * vn(vW.xz * .23) + .38 * vn(vW.xz * .9 + 7.3);
+        float turf = mix(1., .55 + .9 * tile.b, near) * (.72 + .56 * mottle);
+        // the Padang is mown in broad stripes along its length, which catch the light alternately
+        vec2 pd = vW.xz;
+        float onPadang = step(-102., pd.x) * step(pd.x, -40.) * step(186., pd.y) * step(pd.y, 214.);
+        float stripe = smoothstep(-.25, .25, sin(pd.y * 3.14159 / 1.1)) * 2. - 1.;
+        turf *= 1. + onPadang * .085 * stripe * (1. - smoothstep(.12, .6, fpx));
+        // the cricket square in the middle of the Padang: rolled, paler, browner
+        float square = onPadang * (1. - smoothstep(0., .25, max(abs(pd.x + 71.) - 2.2, abs(pd.y - 200.) - 4.4)));
+        vec3 grassCol = mix(col, col * vec3(1.35, 1.1, .8), square);
+        // moonlight bleaches what colour there is towards a cool grey
+        float gl = dot(grassCol, vec3(.3, .55, .15));
+        grassCol = mix(grassCol, vec3(gl) * vec3(.85, .95, 1.1), .2) * turf;
+        col = mix(col * (.69 + .57 * tile.g), grassCol, lawn);
+        // lamp light falling on grass: warm, and only then visibly green
+        col += pointIrradiance(vW,vec3(0.,1.,0.)) * mix(vec3(.11,.095,.08), vec3(.05,.058,.03) * turf, lawn);
         gl_FragColor = vec4(col, 1.);
         #include <fog_fragment>
         #include <tonemapping_fragment>
@@ -201,11 +256,13 @@ export function groundMaterial() {
   districts.colorSpace = THREE.SRGBColorSpace;
   m.uniforms.districts = {value:districts};
   m.uniforms.scans = { value: surfaceTexture('ground-scans') };
+  m.uniforms.edges = { value: null }; m.uniforms.lampMap = { value: null };
+  m.onBeforeRender = () => { if (!m.uniforms.edges.value && EDGES) { m.uniforms.edges.value = EDGES; m.uniforms.lampMap.value = LIGHT; } };
   m.userData.shadows = true;
   return m;
 }
 
-let painted = null, LIGHT = null, DENSITY = null, HEIGHTS = null;
+let painted = null, EDGES = null, LIGHT = null, DENSITY = null, HEIGHTS = null;
 export function groundTexture() { return painted || (painted = paint()); }
 // for the facades: the street light and the built-up map, and where they sit in the world (x0, z0, span)
 export function cityMaps() { groundTexture(); return { light: LIGHT, density: DENSITY, heights: HEIGHTS, region: new THREE.Vector3(X0, Z0, SPAN) }; }

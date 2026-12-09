@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { artScienceMuseum } from './museum.js';
+import { civicDistrict } from './civic.js';
 import { bayfront } from './bayfront.js';
 import landscape from './data/landscape.json';
 import { createShore, createForeground } from './shore.js';
@@ -72,7 +73,7 @@ function makeSky() {
     fragmentShader: `
       varying vec3 vDir; uniform float time; uniform vec3 moonDir;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
-      float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+      float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*f*(f*(f*6.-15.)+10.);   // quintic: no grid creases
         return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
       float fbm(vec2 p){ float a=0.5, s=0.; for(int i=0;i<5;i++){ s+=a*n(p); p=p*2.03+vec2(1.7,9.2); a*=0.5; } return s; }
       void main(){
@@ -128,7 +129,7 @@ function makeWater(renderer) {
       void main(){ vUv = textureMatrix*vec4(position,1.); vWorld = (modelMatrix*vec4(position,1.)).xyz; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
     fragmentShader: `uniform sampler2D tDiffuse; uniform float time; varying vec4 vUv; varying vec3 vWorld;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
-      float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+      float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*f*(f*(f*6.-15.)+10.);   // quintic: no grid creases
         return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
       // the surface: overlapping wave trains (each a different length, direction and speed) and a fine chop on top;
       // returns the slope, from which the normal comes
@@ -149,9 +150,14 @@ function makeWater(renderer) {
           float ph = dot(W[i].xy, p) * k + time * sqrt(9.8 * k) * 0.55 + float(i) * 1.7;
           sl += W[i].xy * (a * k * cos(ph) * fade);
         }
-        // chop: small, irregular, from noise
-        float e = 0.06; vec2 q = p * 5.0 + vec2(time * 0.6, time * 0.35);
-        sl += vec2(n(q + vec2(e,0.)) - n(q - vec2(e,0.)), n(q + vec2(0.,e)) - n(q - vec2(0.,e))) * 0.9 * (1. - smoothstep(0.05, 0.15, fp));
+        // chop: fine wind ripples in three rotated, drifting octaves; each fades before it is smaller than a pixel
+        float e = 0.08; mat2 R = mat2(0.8, -0.6, 0.6, 0.8); vec2 q = p * 3.2; float amp = 0.2;
+        for (int o = 0; o < 3; o++){
+          q = R * q * 1.87 + vec2(time * (0.45 + 0.2 * float(o)), time * 0.3);
+          float fo = 1. - smoothstep(0.12, 0.4, fp * 3.2 * pow(1.87, float(o + 1)));
+          sl += vec2(n(q + vec2(e,0.)) - n(q - vec2(e,0.)), n(q + vec2(0.,e)) - n(q - vec2(0.,e))) / (2. * e) * amp * fo * 0.12;
+          amp *= 0.62;
+        }
         return sl;
       }
       void main(){
@@ -172,8 +178,8 @@ function makeWater(renderer) {
         refl /= wsum;
         float fres = 0.02 + 0.98*pow(1. - clamp(dot(N, V), 0., 1.), 5.);
         vec3 deep = vec3(0.003, 0.009, 0.014);
-        // a little light scattered back up through the steeper wave faces
-        deep += vec3(0.004, 0.016, 0.02) * smoothstep(0.02, 0.12, length(sl)) * detail;
+        // the night sky's faint glow on the water where the mirror shows only darkness, brighter at grazing angles
+        deep += vec3(0.004, 0.0065, 0.011) * (0.25 + 0.75 * smoothstep(0., .25, fres));
         vec3 c = mix(deep, refl, clamp(fres * 1.15 + 0.08, 0., 1.));
         c = mix(c, vec3(0.0022,0.0026,0.0045), smoothstep(500., 2600., dist));
         gl_FragColor = vec4(c,1.);
@@ -618,6 +624,7 @@ export function createBay(renderer, { pixel = false } = {}) {
   // skylines and the Merlion's waterfront
   const city = makeOsmCity({ WS }); scene.add(city);
   const park = makeMerlionPark({ WS }); scene.add(park);
+  scene.add(civicDistrict());   // City Hall and the former Supreme Court, floodlit across the Padang
   const anims = [...mbs.userData.anim, ...city.userData.anim, ...park.userData.anim];
 
   // ships at anchor in the Singapore Strait, far behind the Gardens
