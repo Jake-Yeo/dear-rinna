@@ -34,11 +34,15 @@ const VIEWS = [
   ['padang', [-54.3, 7, 190.5, -48, 6, 226]],
   ['padang-supreme-court', [-50, 3, 208, -42, 3.2, 222]],
   ['padang-left', [-62, 6, 205, -88, 4, 228]],
-  ['infinity-pool', [-3, 42.1, -9.3, 60, 37, 140]],
   ['skypark-island', [-35.5, 42.9, -11.8, -200, 22, 400]],
   ['skypark-above', [-60, 70, 40, -10, 40, -12]],
   ['mbs-towers', [-4, 6, 20, -6, 22, -20]],
   ['offices', [140, 5, 150, 160, 12, 175]],
+  // eye-level close-ups, where missing texture and lighting show first
+  ['lau-pa-sat-gable', [158.3, 2.4, 162.8, 146.3, 2.2, 162.8]],
+  ['clifford-pier-arcade', [50, 1.6, 127, 57, 1.3, 134]],
+  ['boat-quay-walk', [8, 3.5, 238, 20, 0.8, 251]],
+  ['padang-lawn', [-62, 1.5, 200, -80, 2, 222]],
   ['bay-above', [-30, 64, 200, 0, 30, -12]],
   ['sky-up', [0, 5, 100, 10, 60, 40]],
 ];
@@ -91,6 +95,11 @@ for (const [size, W, H, dpr] of SIZES) {
   await page.goto(`${base}?skip=1&clean=1&snap=1&cam=${views[0][1].join(',')}`);
   await page.waitForFunction(() => window.__cam && window.__bay, null, { timeout: 120000 });
   await page.waitForTimeout(15000);   // models, photos and textures finish streaming in
+  // the scene's clock must be running (cars, the Merlion's water, the light shows all move on it)
+  const t0 = await page.evaluate(() => window.__bay.clock());
+  await page.waitForTimeout(1500);
+  const t1 = await page.evaluate(() => window.__bay.clock());
+  if (!(t1 - t0 > 0.3)) errors.push(`${size}: animation clock is not advancing (${t0} -> ${t1}): cars and water would be frozen`);
   await page.evaluate(() => { window.__freeze = true; });   // time stands still: water, traffic and lanterns hold, so only real flicker differs
   for (const [name, cam] of views) {
     await settle(page, cam);
@@ -98,7 +107,10 @@ for (const [size, W, H, dpr] of SIZES) {
     await page.screenshot({ path: file });
     shots.push([`${name} (${size})`, file]);
     if (size === 'desk') {   // the flicker test: the same view, nudged 4 cm sideways and up
-      const nudged = cam.slice(); nudged[0] += 0.008; nudged[1] += 0.004;
+      // (eye-level views are a few metres from what they show: there a 4 cm nudge shifts every edge a few pixels,
+      // which isn't flicker, so they move 1 cm)
+      const k = cam[1] < 4 ? 0.25 : 1;
+      const nudged = cam.slice(); nudged[0] += 0.008 * k; nudged[1] += 0.004 * k;
       await settle(page, nudged);
       const f2 = path.join(OUT, `${name}-nudged.png`);
       await page.screenshot({ path: f2 });

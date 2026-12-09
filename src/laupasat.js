@@ -56,11 +56,13 @@ export function lauPaSat(x, z, r, Y) {
   g.add(new THREE.Mesh(mergeGeometries(lace), laceMat));
 
   // ---- inside: a warm hawker hall seen through the arches
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(R * 0.98, 8, Math.PI / 8).rotateX(-Math.PI / 2).translate(0, 0.02, 0),
-    new THREE.MeshBasicMaterial({ color: '#5a3e22' }));
+  // (photos at night: the hall is bright, white-warm light on a tiled floor, not a dim brown room)
+  const floorGeo = new THREE.CircleGeometry(R * 0.98, 8, Math.PI / 8);
+  floorGeo.attributes.uv.array.forEach((v, i, a) => { a[i] = (v - 0.5) * R * 2 * 1.6; });
+  const floor = new THREE.Mesh(floorGeo.rotateX(-Math.PI / 2).translate(0, 0.02, 0), new THREE.MeshBasicMaterial({ map: floorTex(), color: '#d9c4a6' }));
   g.add(floor);
   const stalls = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.62, R * 0.62, 1.0, 8, 1, true).rotateY(Math.PI / 8).translate(0, 0.5, 0),
-    new THREE.MeshBasicMaterial({ map: stallTex(), color: '#a08a70', side: THREE.DoubleSide }));
+    new THREE.MeshBasicMaterial({ map: stallTex(), color: '#f2e6d4', side: THREE.DoubleSide }));
   g.add(stalls);
   // tables and stools, scattered between the stall ring and the arcade
   const tg = mergeGeometries([new THREE.CylinderGeometry(0.16, 0.16, 0.03, 14).translate(0, 0.2, 0), new THREE.CylinderGeometry(0.02, 0.02, 0.2, 6).translate(0, 0.1, 0)]);
@@ -73,8 +75,20 @@ export function lauPaSat(x, z, r, Y) {
   g.add(tables);
   // the warm underside of the roof
   const ceil = new THREE.Mesh(hip(R * 1.0, EAVE + 0.05, R * 0.58, RTOP - 0.05, 8),
-    new THREE.MeshBasicMaterial({ color: '#4a3220', side: THREE.BackSide }));
+    new THREE.MeshBasicMaterial({ color: '#9a7a58', side: THREE.BackSide }));
   g.add(ceil);
+  // pendant lamps hung under the roof in rings, the hall's light
+  const pend = [];
+  for (const [rr, n] of [[R * 0.8, 40], [R * 0.5, 24]]) for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; pend.push(Math.cos(a) * rr, EAVE - 0.35 + (rr < R * 0.6 ? 0.5 : 0), Math.sin(a) * rr); }
+  const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pend, 3));
+  g.add(new THREE.Points(pg, new THREE.PointsMaterial({ color: new THREE.Color(1.6, 1.35, 1.0), size: 0.13, depthWrite: false })));
+  // the hall's light spilling out across the pavement all round, strongest at the arcade
+  const spill = new THREE.Mesh(new THREE.RingGeometry(R * 0.9, R * 2.4, 64, 1).rotateX(-Math.PI / 2).translate(0, 0.03, 0), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { R: { value: R } },
+    vertexShader: 'varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: 'uniform float R; varying vec2 vP; void main(){ float d = max(length(vP) / R - 1.0, 0.); gl_FragColor = vec4(vec3(.17, .12, .07) * exp(-d * 5.5), 1.); }',
+  }));
+  spill.renderOrder = 1; g.add(spill);
 
   // ---- the roofs: dark standing-seam metal that catches the city's reflections, white hip rolls, scalloped valance
   const roofSheet = seamTex();
@@ -138,6 +152,38 @@ export function lauPaSat(x, z, r, Y) {
     g.add(c, rim);
   }
 
+  // ---- the four gabled entrances on the street sides, each with its great cast-iron fanlight lit from the hall
+  {
+    const apo = R * Math.cos(Math.PI / 8), W = 2 * R * Math.sin(Math.PI / 8) * 0.62, F = R * 1.1 + 0.35, B = apo * 0.9;
+    const y0 = EAVE - 0.02, y1 = EAVE + 1.05, fan = fanTex();
+    const fanMat = floodlit(new THREE.MeshStandardMaterial({ color: '#ffffff', map: fan.map, emissive: '#ffffff', emissiveMap: fan.glow, emissiveIntensity: 1.25,
+      roughness: 0.5, metalness: 0.2, side: THREE.DoubleSide }), lamps);
+    const ped = [], roofs = [], posts = [], trim = [];
+    const quad = (a, b, c, d) => [...a, ...b, ...c, ...a, ...c, ...d, ...a, ...c, ...b, ...a, ...d, ...c];   // both faces
+    for (let k = 0; k < 4; k++) {
+      const th = k * Math.PI / 2, ct = Math.cos(th), st = Math.sin(th);
+      const P = (x, y, zz) => [x * ct - zz * st, y, x * st + zz * ct];
+      ped.push({ v: [...P(F, y0, -W / 2), ...P(F, y0, W / 2), ...P(F, y1, 0)] });
+      roofs.push(...quad(P(F + 0.12, y0 - 0.06, -W / 2 - 0.14), P(F + 0.12, y1 + 0.07, 0), P(B, y1 + 0.07, 0), P(B, y0 - 0.06, -W / 2 - 0.14)));
+      roofs.push(...quad(P(F + 0.12, y0 - 0.06, W / 2 + 0.14), P(B, y0 - 0.06, W / 2 + 0.14), P(B, y1 + 0.07, 0), P(F + 0.12, y1 + 0.07, 0)));
+      for (const zz of [-W / 2, -W / 2 + 0.16, W / 2 - 0.16, W / 2]) { const q = P(F, 0, zz); posts.push(new THREE.CylinderGeometry(0.06, 0.075, y0, 12).translate(q[0], y0 / 2, q[2])); }
+      const e0 = P(F + 0.02, y0, -W / 2 - 0.1), e1 = P(F + 0.02, y1 + 0.02, 0), e2 = P(F + 0.02, y0, W / 2 + 0.1);
+      trim.push(tube(new THREE.Vector3(...e0), new THREE.Vector3(...e1), 0.05), tube(new THREE.Vector3(...e1), new THREE.Vector3(...e2), 0.05),
+        tube(new THREE.Vector3(...e0), new THREE.Vector3(...e2), 0.05));
+      const fin = P(F + 0.02, y1 + 0.25, 0); trim.push(new THREE.ConeGeometry(0.06, 0.35, 8).translate(fin[0], fin[1], fin[2]));
+    }
+    const pg2 = new THREE.BufferGeometry();
+    pg2.setAttribute('position', new THREE.Float32BufferAttribute(ped.flatMap(t => t.v), 3));
+    pg2.setAttribute('uv', new THREE.Float32BufferAttribute(ped.flatMap(() => [0, 0, 1, 0, 0.5, 1]), 2));
+    pg2.computeVertexNormals();
+    g.add(new THREE.Mesh(pg2, fanMat));
+    const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(roofs, 3));
+    const ruv = []; for (let i = 0; i < roofs.length / 3; i++) { const x = roofs[i * 3], y = roofs[i * 3 + 1], zz = roofs[i * 3 + 2]; ruv.push((x + zz) * 1.6, y * 1.6); }
+    rg.setAttribute('uv', new THREE.Float32BufferAttribute(ruv, 2)); rg.computeVertexNormals();
+    g.add(new THREE.Mesh(rg, roofMat));
+    g.add(new THREE.Mesh(mergeGeometries([...posts, ...trim].map(q => { q = q.index ? q.toNonIndexed() : q; q.deleteAttribute('uv'); return q; })), iron));
+  }
+
   // ---- festoon lights along the eaves (Boon Tat Street's satay stalls) and floodlight glows at the base
   const fp = [];
   for (let i = 0; i < 8; i++) {
@@ -186,6 +232,32 @@ function tube(a, b, rad) {
 }
 
 // ---- textures
+function floorTex() {
+  // the hall's floor: worn cement tiles, each a slightly different tone, with grout lines
+  return canvas(256, 256, (c, w, h) => {
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      const v = 150 + Math.random() * 30 | 0; c.fillStyle = `rgb(${v},${v - 8},${v - 20})`; c.fillRect(x * 32, y * 32, 32, 32);
+    }
+    c.fillStyle = 'rgba(60,45,30,0.55)'; for (let i = 0; i <= 8; i++) { c.fillRect(i * 32 - 1, 0, 2, h); c.fillRect(0, i * 32 - 1, w, 2); }
+    for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(${Math.random() < 0.5 ? '40,30,20' : '255,240,220'},0.06)`; c.fillRect(Math.random() * w, Math.random() * h, 3, 3); }
+  });
+}
+function fanTex() {
+  // a gable's face: cream iron, and filling it the semicircular fanlight of radiating bars and rings, glowing from the hall
+  const draw = glow => (c, w, h) => {
+    c.fillStyle = glow ? '#000' : '#e9e2d0'; c.fillRect(0, 0, w, h);
+    const cx = w / 2, cy = h - 6, r = h * 0.78;
+    c.fillStyle = glow ? '#e8a858' : '#3a2a1a'; c.beginPath(); c.arc(cx, cy, r, Math.PI, 0); c.fill();
+    c.strokeStyle = glow ? '#000' : '#e9e2d0';
+    c.lineWidth = 5; for (let i = 0; i <= 16; i++) { const a = Math.PI + i * Math.PI / 16; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); c.stroke(); }
+    c.lineWidth = 6; for (const f of [0.28, 0.58, 1]) { c.beginPath(); c.arc(cx, cy, r * f, Math.PI, 0); c.stroke(); }
+    c.fillStyle = glow ? '#000' : '#e9e2d0'; c.beginPath(); c.arc(cx, cy, r * 0.16, Math.PI, 0); c.fill();
+    if (!glow) { c.fillStyle = 'rgba(0,0,0,0.12)'; c.fillRect(0, h - 10, w, 10); }
+  };
+  const map = canvas(256, 128, draw(false)), glow = canvas(256, 128, draw(true));
+  for (const t of [map, glow]) t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  return { map, glow };
+}
 function seamTex() {
   return canvas(256, 256, (c, w, h) => {
     c.fillStyle = '#4a5156'; c.fillRect(0, 0, w, h);

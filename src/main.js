@@ -579,7 +579,6 @@ function buildRoutes() {
     view([-4.6, 10, 225], [-2, 10.5, 228], [30, 5, 245], [31, 5.5, 248], 'Boat Quay, on the Singapore River'),
     view([165.4, 11, 173.8], [167, 12, 172.5], [146.3, 4, 162.8], [146.3, 4.5, 162.8], 'Lau Pa Sat'),
     view([-54.3, 7, 190.5], [-56, 7.5, 194], [-48, 6, 226], [-49, 6.5, 226], 'The Padang'),
-    view([-3, 42.1, -9.3], [-1.5, 42.15, -9.2], [60, 37, 140], [70, 37.5, 136], 'On top of Marina Bay Sands'),   // the infinity pool and the city
     view([-35.5, 42.9, -11.8], [-36.2, 43, -11.4], [-200, 22, 400], [-215, 22, 392], 'The SkyPark, looking out over the island'),
     view([-30, 64, 200], [-26, 66, 194], [0, 30, -12], [2, 32, -12]),                                 // the whole bay from above
   ];
@@ -620,7 +619,7 @@ function frame() {
     renderer.shadowMap.needsUpdate = true;
     setTimeout(settle, 1500);
   }
-  const now = performance.now(); const rawDt = (now - lastNow) / 1000, dt = window.__freeze ? 0 : Math.min(rawDt, 0.05);   // (__freeze: the visual check holds time still) lastNow = now; elapsed += dt;
+  const now = performance.now(); const rawDt = (now - lastNow) / 1000, dt = window.__freeze ? 0 : Math.min(rawDt, 0.05); lastNow = now; elapsed += dt;   // (__freeze: the visual check holds time still)
   watchPerformance(rawDt);
   const t = elapsed;
 
@@ -758,5 +757,5 @@ canvas.addEventListener('webglcontextrestored', () => {
 
 lanterns.burst(24, 140);   // a few already drifting high over the bay
 if (QS.get('skip')) { pos.copy(layout.hub.pos); look.copy(layout.hub.look); start(); startT -= 10000; }
-window.__bay = { scene, renderer, openLightbox, THREE, routePose, rest: () => ({ restT, viewIdx }), kuehValue: () => kuehValue };
+window.__bay = { scene, renderer, openLightbox, THREE, routePose, rest: () => ({ restT, viewIdx }), clock: () => elapsed, kuehValue: () => kuehValue };
 syncAnimation();

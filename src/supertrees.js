@@ -226,13 +226,16 @@ function bowlMaterial() {
   return new THREE.ShaderMaterial({
     uniforms: { tint: { value: new THREE.Color('#8060ff') } },
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `uniform vec3 tint; varying vec2 vUv;
+    vertexShader: 'varying vec2 vUv; varying vec3 vN, vV; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: `uniform vec3 tint; varying vec2 vUv; varying vec3 vN, vV;
       void main(){
         float v = vUv.y, core = exp(-v * 3.2);
         vec3 c = mix(tint, vec3(1.), core * .6) * (.3 + .55 * core) * (1. - .85 * smoothstep(.45, 1., v));
         c *= .55 + .45 * pow(abs(cos(vUv.x * 3.14159 * 24.)), 4.);   // brighter streaks along each branch
-        gl_FragColor = vec4(c * .45, 1.);
+        // seen edge-on the bowl's layers would stack into one blinding spot (a flash as the camera passes): it
+        // fades out at grazing angles, and never gets bright enough on its own to bloom
+        c *= smoothstep(.08, .45, abs(dot(normalize(vN), normalize(vV))));
+        gl_FragColor = vec4(min(c * .45, vec3(.42)), 1.);
       }`,
   });
 }

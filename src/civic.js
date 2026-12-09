@@ -173,10 +173,11 @@ export function isPier(kind, ring) {
   return Math.hypot(cx / n - 55.5, cz / n - 131.7) < 1.5;
 }
 function archSheet() {
-  const W = 256, H = 256;
+  const W = 256, H = 256, SC = 3;   // drawn at three times the resolution: sharp close up
   const stone = document.createElement('canvas'), glow = document.createElement('canvas');
-  stone.width = glow.width = W; stone.height = glow.height = H;
+  stone.width = glow.width = W * SC; stone.height = glow.height = H * SC;
   const s = stone.getContext('2d'), g = glow.getContext('2d');
+  s.scale(SC, SC); g.scale(SC, SC);
   s.fillStyle = '#d8ccb2'; s.fillRect(0, 0, W, H);
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   for (let y = 0; y < H; y += 9) { s.fillStyle = 'rgba(90,70,45,.06)'; s.fillRect(0, y, W, 1); }   // render lines
@@ -199,8 +200,22 @@ function archSheet() {
     for (const fx of [x0 + (x1 - x0) / 3, x0 + 2 * (x1 - x0) / 3]) c.fillRect(fx - 2, top + 6, 4, bot - top - 6);
     for (let k = 0; k < 5; k++) { const a = Math.PI + (k + 1) * Math.PI / 6; c.save(); c.translate((x0 + x1) / 2, top); c.rotate(a); c.fillRect(0, -1.5, r, 3); c.restore(); }   // fanlight spokes
   }
-  // pendant lamps inside, brighter points
-  for (const px of [x0 + 26, (x0 + x1) / 2, x1 - 26]) { const rg = g.createRadialGradient(px, top + 30, 0, px, top + 30, 12); rg.addColorStop(0, 'rgba(255,240,200,1)'); rg.addColorStop(1, 'rgba(255,200,130,0)'); g.fillStyle = rg; g.fillRect(px - 12, top + 18, 24, 24); }
+  // (the hall as seen through the glass, from photos: tiered chandeliers hanging in the warm light; drawn before the glazing bars so the bars cross in front)
+  g.save(); arch(g); g.clip();
+  for (const px of [x0 + 34, x1 - 34]) {
+    const cy = top + 34;
+    g.fillStyle = 'rgba(40,24,10,.9)'; g.fillRect(px - 0.8, top - r, 1.6, cy - (top - r) - 8);                     // drop rod
+    for (const [dy, w, n] of [[-6, 9, 4], [2, 16, 7], [10, 22, 9], [18, 14, 6]]) {                                    // tiers of bulbs
+      g.fillStyle = 'rgba(60,36,16,.9)'; g.fillRect(px - w, cy + dy + 1.5, w * 2, 1.4);
+      for (let i = 0; i < n; i++) {
+        const bx = px - w + (i + 0.5) * (2 * w / n), rg = g.createRadialGradient(bx, cy + dy, 0, bx, cy + dy, 3.4);
+        rg.addColorStop(0, 'rgba(255,250,225,1)'); rg.addColorStop(.45, 'rgba(255,225,160,.85)'); rg.addColorStop(1, 'rgba(255,200,120,0)');
+        g.fillStyle = rg; g.fillRect(bx - 3.4, cy + dy - 3.4, 6.8, 6.8);
+      }
+    }
+    g.fillStyle = 'rgba(70,40,15,.9)'; g.beginPath(); g.moveTo(px - 5, cy + 22); g.lineTo(px + 5, cy + 22); g.lineTo(px, cy + 32); g.fill();   // the drop
+  }
+  g.restore();
   const map = new THREE.CanvasTexture(stone), light = new THREE.CanvasTexture(glow);
   for (const t of [map, light]) { t.wrapS = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; }
   return { map, light };
@@ -271,7 +286,9 @@ export function cliffordPier() {
   group.add(new THREE.Mesh(roof, roofMat));
   // the quay plinth the hall stands on
   const shape = new THREE.Shape(ring.map(p => new THREE.Vector2(p.x, -p.y)));
-  const plinth = new THREE.ExtrudeGeometry(shape, { depth: 0.06, bevelEnabled: false }); plinth.rotateX(-Math.PI / 2); plinth.translate(0, ground - 0.02, 0);
+  // (stepping out 15 cm beyond the walls: flush with them, its sides fought the foot of the arcade)
+  const step = new THREE.Shape(ring.map(p => { const d = p.clone().sub(centre); return new THREE.Vector2(p.x + d.x / d.length() * 0.03, -(p.y + d.y / d.length() * 0.03)); }));
+  const plinth = new THREE.ExtrudeGeometry(step, { depth: 0.06, bevelEnabled: false }); plinth.rotateX(-Math.PI / 2); plinth.translate(0, ground - 0.02, 0);
   plinth.scale(1, 1, 1);
   group.add(new THREE.Mesh(plinth, new THREE.MeshStandardMaterial({ color: '#8d877d', roughness: 0.8 })));
   // ceiling seen through the arches: warm-lit underside

@@ -261,7 +261,9 @@ export function groundMaterial() {
         vec3 lamp = texture2D(lampMap, uv).rgb + pools * .12;   // (roads, kerbs and grass are dark: a pool lifts them less)
         col = mix(col, vec3(.0068, .0068, .0083) + lamp, cut.g);    // kerb
         col = mix(col, vec3(.0034, .0034, .0040) + lamp, cut.b);    // asphalt
-        col = mix(col, vec3(.0068, .0148, .0070) + lamp * vec3(.95, 1.05, .8), cut.r);    // grass
+        // grass: in night photos a lawn reads as dark green, not black (moonlight and the city's glow), and a lamp's
+        // pool shows clearly on it
+        col = mix(col, vec3(.0135, .027, .012) + (lamp + pools * .3) * vec3(.95, 1.05, .8), cut.r);    // grass
         // the moon's shadows: buildings and trees darken the ground behind them (the lamp pools still glow)
         float lum = dot(col, vec3(0.3, 0.55, 0.15));
         float sh = getShadowMask();
