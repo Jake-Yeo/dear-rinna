@@ -84,32 +84,31 @@ export function museumShell() {
       abs = Math.abs(u);
     const delta = ((neighbour.bearing - p.bearing + Math.PI * 3) % tau) - Math.PI;
     const valleyAngle = p.bearing + delta / 2;
-    const valleyR = (p.radius + neighbour.radius) * 0.32;
-    const valleyY = Math.min(p.height, neighbour.height) * 0.48;
+    const valleyR = (p.radius + neighbour.radius) * 0.5 * 0.93;
+    const valleyY = Math.min(p.height, neighbour.height) * 0.66;
     const valley = new THREE.Vector2(Math.cos(valleyAngle), Math.sin(valleyAngle)).multiplyScalar(valleyR);
     const edge = (u < 0 ? p.a : p.b).clone().sub(centre);
     const across = (THREE.MathUtils.clamp(u / 0.52, -1, 1) + 1) * 0.5;
     let end = p.a.clone().lerp(p.b, across).sub(centre);
-    // (photos: each petal ends in a rounded fingertip, not a squared-off top: the tip's edge is a half-round,
-    // running on down into the petal's sides without a corner)
-    const half = p.a.distanceTo(p.b) * 0.5, s0 = Math.min(1, abs / 0.52);
-    const shoulder = p.height - half * 0.95;
-    let crest = p.height - half * 0.95 * (1 - Math.sqrt(Math.max(0, 1 - s0 * s0)));
+    // (photos: each petal is cut off flat at the top, a broad skylight face; the front petals are deep bulging
+    // cups that meet their neighbours in a shallow crease about half-way up, not thin slabs split by deep V cuts)
+    let crest = p.height + 0.1 * (1 - u * u);
     if (abs > 0.52) {
       const v = (abs - 0.52) / 0.48;
       end = edge.lerp(valley, v);
-      crest = lerp(shoulder, valleyY, v * v * (2 - v));   // leaves the fingertip steeply, then eases into the valley
+      crest = lerp(p.height + 0.1 * (1 - 0.52 * 0.52), valleyY, v * v * (3 - 2 * v));
     }
+    end.multiplyScalar(1 + 0.11 * Math.cos(u * Math.PI / 2));   // the petal's face bulges outward across its width
     const baseAngle = p.bearing + (abs * delta) / 2;
     const direction = new THREE.Vector2(Math.cos(baseAngle), Math.sin(baseAngle));
     const meridian = (t, inside) => {
-      const r0 = inside ? 0.77 : 1.38;
+      const r0 = inside ? 0.77 : 3.1;   // (photos: a broad bowl underneath, not a narrow stem)
       const foot = direction.clone().multiplyScalar(r0);
       const target = end.clone();
-      if (inside) target.addScaledVector(end.clone().normalize(), -0.7);
+      if (inside) target.addScaledVector(end.clone().normalize(), p.height > 40 / map.S ? -0.5 : -1.1)   /* the tall rear petals are thin crescents */;   // a deep skylight face across each tip
       const radial = inside ? Math.pow(t, 0.91) : Math.sin((t * Math.PI) / 2);
       const xy = foot.lerp(target, radial).add(centre);
-      const y = inside ? lerp(3.72, crest + 0.13, Math.pow(t, 1.5)) : lerp(1.65, crest, t);
+      const y = inside ? lerp(3.72, crest + 1.9, Math.pow(t, 1.5)) : lerp(1.65, crest, t);   // the tip is cut on a slope: its skylight faces outward and up
       return new THREE.Vector3(xy.x, 0.75 + y, xy.y);
     };
     sections.push({
@@ -185,7 +184,7 @@ export function artScienceMuseum() {
     new THREE.MeshStandardMaterial({ color: '#c9cdcf', roughness: 0.5, metalness: 0.1, emissive: '#c8d0dc', emissiveIntensity: 0.22 }),
   );   // the petals' inner faces: lit too, a little dimmer than the outside
   // At night the petals glow: lit white from below and within, brightest towards the fingertips
-  skin.emissive = new THREE.Color('#e9eef6'); skin.emissiveIntensity = 0.16;
+  skin.emissive = new THREE.Color('#e9eef6'); skin.emissiveIntensity = 0.07;   // low: the uplights' shading must show the cups' form
   const washSkin = skin.onBeforeCompile;
   skin.onBeforeCompile = (sh) => {
     washSkin(sh);
@@ -207,12 +206,12 @@ export function artScienceMuseum() {
   skin.customProgramCacheKey = () => 'lotusSkin';
   // the skylights at the fingertips, lit from the galleries inside
   const glass = new THREE.MeshPhysicalMaterial({
-    color: '#5a6c78',
+    color: '#1c2630',
     metalness: 0.2,
     roughness: 0.35,
     clearcoat: 0.1,
-    emissive: '#dfe6f2',
-    emissiveIntensity: 0.45,
+    emissive: '#9fb4cc',
+    emissiveIntensity: 0.18,
   });
   const geometry = museumShell();
   const part = (geo, mat, name) => {
@@ -250,14 +249,24 @@ export function artScienceMuseum() {
   const point = (a, r, y) => new THREE.Vector3(centre.x + Math.cos(a) * r, y, centre.y + Math.sin(a) * r);
   for (let i = 0; i < 10; i++) {
     const a = profiles[i].bearing;
-    column(point(a + 0.14, 2.6, 0.78), point(a, 1.65, 2.8), 0.1);
+    // (photos: ten dark raking legs, leaning outward as they rise to the bowl, around a white diagrid core)
+    column(point(a + 0.1, 2.5, 0.78), point(a, 3.35, 2.65), 0.13);
+  }
+  part(
+    mergeGeometries(legs),
+    washed(new THREE.MeshStandardMaterial({ color: '#3b3f44', metalness: 0.3, roughness: 0.5 })),
+    'Ten raking columns',
+  );
+  legs.length = 0;
+  for (let i = 0; i < 10; i++) {
+    const a = profiles[i].bearing;
     column(point(a, 1.12, 0.8), point(a + 0.6, 1.4, 2.53), 0.044);
     column(point(a, 1.12, 0.8), point(a - 0.6, 1.4, 2.53), 0.044);
   }
   part(
     mergeGeometries(legs),
-    washed(new THREE.MeshStandardMaterial({ color: '#9faaa9', metalness: 0.36, roughness: 0.43 })),
-    'Ten columns and central diagrid',
+    washed(new THREE.MeshStandardMaterial({ color: '#e4e2dc', metalness: 0.2, roughness: 0.45, emissive: '#d8d0c0', emissiveIntensity: 0.25 })),
+    'Central diagrid',
   );
   // the glass lobby under the flower, lit warm from inside as in photos
   const lobbyMat = new THREE.MeshStandardMaterial({ color: '#58717a', metalness: 0.42, roughness: 0.19, emissive: '#ffd6a0', emissiveIntensity: 0.55 });
