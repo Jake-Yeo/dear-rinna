@@ -2,6 +2,7 @@
 // planted as vertical gardens and uplit purple at night, flared canopies of ribs and rings strung with lights
 // that slowly change colour, and the OCBC Skyway hung from the trunks 22 m up.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MAP } from './osmcity.js';
 
 const LAND_Y = 0.75;
@@ -34,9 +35,9 @@ function trunkMaterial(y0) {
         // the frame: members spiralling both ways, and a ring at every node
         vec2 g = vec2(a * 10., y * 9.);
         float m1 = abs(fract(g.x + g.y) - 0.5), m2 = abs(fract(g.x - g.y) - 0.5);
-        float steel = step(0.42, max(m1, m2));
+        float steel = 0.0;   // (the steel frame is real geometry now, standing off the planting)
         // panels: leaves in clumps, flowers here and there
-        vec2 cell = floor(vec2(a * 64., y * 70.));
+        vec2 cell = floor(vec2(a * 90., y * 110.));
         float r = h(cell), r2 = h(cell + 17.);
         vec3 leaf = mix(vec3(0.02, 0.05, 0.03), vec3(0.04, 0.09, 0.05), r);
         vec3 flower = r2 < 0.5 ? vec3(0.55, 0.12, 0.35) : r2 < 0.8 ? vec3(0.6, 0.38, 0.08) : vec3(0.3, 0.2, 0.55);
@@ -55,31 +56,72 @@ function trunkMaterial(y0) {
   });
 }
 
+// One Supertree, from photos: a planted concrete core wrapped in a steel frame of thick members spiralling both
+// ways and standing clear of the planting, flaring at the top into a canopy of curved steel branches that rise
+// steeply then flatten into a wide rim, tied by rings and a web of thinner members, with LEDs among them.
 function supertree(H, R, mats) {
   const g = new THREE.Group();
-  const y0 = 0.86 * H, ri = 0.62;                 // where the canopy starts, and its inner ring
-  // trunk: narrow in the middle, flaring into the canopy
-  const prof = [[0.5, 0], [0.4, 0.12 * H], [0.3, 0.42 * H], [0.34, 0.62 * H], [0.48, 0.76 * H], [ri, y0]].map(([a, b]) => new THREE.Vector2(a, b));
-  const trunk = new THREE.Mesh(new THREE.LatheGeometry(prof, 28), trunkMaterial(y0));
-  g.add(trunk);
-  // canopy: ribs curving up and out from the inner ring, three rings, a glowing membrane, lights along the ribs
-  const ribs = [], lights = [], NR = 26;
-  const rib = (a, u) => { const r = ri + (R - ri) * Math.pow(u, 0.8), y = y0 + (H - y0) * Math.sqrt(u); return [Math.cos(a) * r, y, Math.sin(a) * r]; };
-  for (let i = 0; i < NR; i++) {
-    const a = (i / NR) * Math.PI * 2;
-    for (let k = 0; k < 4; k++) ribs.push(...rib(a, k / 4), ...rib(a, (k + 1) / 4));
-    for (let k = 1; k <= 4; k++) lights.push(...rib(a, k / 4.2));
+  const y0 = 0.8 * H, ri = 0.62;                 // where the canopy starts, and its inner ring
+  const prof = [[0.46, 0], [0.38, 0.12 * H], [0.29, 0.42 * H], [0.32, 0.62 * H], [0.44, 0.74 * H], [ri * 0.9, y0]].map(([a, b]) => new THREE.Vector2(a, b));
+  g.add(new THREE.Mesh(new THREE.LatheGeometry(prof, 32), trunkMaterial(y0)));
+  const rAt = y => { for (let i = 1; i < prof.length; i++) if (y <= prof[i].y) { const a = prof[i - 1], b = prof[i]; return a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y); } return ri; };
+  const steel = [], web = [];
+  const tube = (pts, r, seg = 24) => steel.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), seg, r, 5, false));
+  // the trunk's frame: members spiralling up both ways (they cross in diamonds), and a ring every so often
+  const NM = 12, turn = 0.55, rm = 0.022 + H * 0.0018;
+  for (const dir of [1, -1]) for (let i = 0; i < NM; i++) {
+    const pts = [];
+    for (let k = 0; k <= 16; k++) {
+      const y = (k / 16) * y0, a = (i / NM) * Math.PI * 2 + dir * (k / 16) * turn * Math.PI * 2, r = rAt(y) + 0.09;
+      pts.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
+    }
+    tube(pts, rm, 32);
   }
-  for (const u of [0, 0.5, 1]) for (let i = 0; i < 48; i++) {
-    const a = (i / 48) * Math.PI * 2, b = ((i + 1) / 48) * Math.PI * 2;
-    ribs.push(...rib(a, u), ...rib(b, u));
+  for (let k = 1; k < 6; k++) {
+    const y = (k / 6) * y0, r = rAt(y) + 0.09, pts = [];
+    for (let i = 0; i <= 24; i++) { const a = (i / 24) * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r)); }
+    tube(pts, rm * 0.7, 24);
   }
-  const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(ribs, 3));
-  g.add(new THREE.LineSegments(rg, mats.rib));
-  const mem = new THREE.CylinderGeometry(R, ri, H - y0, 32, 1, true); mem.translate(0, (H + y0) / 2, 0);
-  g.add(new THREE.Mesh(mem, mats.membrane));
+  // the canopy: branches rising steeply from the top of the trunk then flattening out to the rim
+  const NB = 24;
+  const branch = (a, u) => {
+    const r = ri + (R - ri) * Math.pow(u, 0.9);
+    const y = y0 + (H - y0) * (1 - Math.pow(1 - u, 2.2));
+    return new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
+  };
+  const lights = [];
+  for (let i = 0; i < NB; i++) {
+    const a = (i / NB) * Math.PI * 2, pts = [];
+    for (let k = 0; k <= 12; k++) pts.push(branch(a, k / 12));
+    tube(pts, rm * 1.1, 16);
+    for (let k = 2; k <= 11; k += 3) { const q = branch(a + 0.06, k / 12); lights.push(q.x, q.y + 0.04, q.z); }
+    // the web: thinner members zigzagging between neighbouring branches
+    const b2 = ((i + 1) / NB) * Math.PI * 2;
+    for (let k = 1; k < 8; k++) { const p0 = branch(a, k / 8), p1 = branch(b2, (k + 0.5) / 8), p2 = branch(a, (k + 1) / 8); web.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z); }
+  }
+  // rings tying the branches: two through the canopy and a heavier one at the rim
+  for (const [u, rr] of [[0.35, 0.6], [0.7, 0.7], [1.0, 1.0]]) {
+    const pts = []; for (let i = 0; i <= 48; i++) pts.push(branch((i / 48) * Math.PI * 2, u));
+    tube(pts, rm * rr, 48);
+  }
+  const sg = mergeGeometries(steel);
+  // bake the uplight into the steel: magenta-lit near the ground and in the canopy, darker in between
+  const pa = sg.attributes.position, col = new Float32Array(pa.count * 3), c = new THREE.Color();
+  for (let i = 0; i < pa.count; i++) {
+    const y = pa.getY(i) / H;
+    const up = Math.exp(-y * 3.2) + 0.85 * Math.max(0, (y - 0.78) / 0.22);
+    c.setRGB(0.16 + 0.42 * up, 0.09 + 0.1 * up, 0.08 + 0.38 * up);   // dark rusty steel, purple where the LEDs reach
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  sg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.add(new THREE.Mesh(sg, mats.steel));
+  const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(web, 3));
+  g.add(new THREE.LineSegments(wg, mats.rib));
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lights, 3));
   g.add(new THREE.Points(lg, mats.lights));
+  // the glow inside the canopy at night: light filling the bowl of branches, not a solid surface
+  const glow = new THREE.LatheGeometry([0, 0.2, 0.45, 0.7, 0.9, 1].map(u => { const q = branch(0, u); return new THREE.Vector2(Math.hypot(q.x, q.z) * 0.97, q.y - 0.05); }), 40);
+  g.add(new THREE.Mesh(glow, mats.membrane));
   return g;
 }
 
@@ -90,9 +132,9 @@ export function createGrove(scene) {
   trees.forEach(([x, z, H, r], i) => {
     const R = Math.max(r * 1.05, H * 0.21);
     const mats = {
-      frame: new THREE.LineBasicMaterial({ color: '#6f5a86', transparent: true, opacity: 0.8 }),
-      rib: new THREE.LineBasicMaterial({ color: '#d77ad6' }),
-      membrane: new THREE.MeshBasicMaterial({ color: '#5a2066', transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
+      steel: new THREE.MeshStandardMaterial({ vertexColors: true, color: '#7a5a5a', roughness: 0.55, metalness: 0.55, emissive: '#c060c0', emissiveIntensity: 0.05, envMapIntensity: 0.6 }),
+      rib: new THREE.LineBasicMaterial({ color: '#d77ad6', transparent: true, opacity: 0.6 }),
+      membrane: new THREE.MeshBasicMaterial({ color: '#5a2066', transparent: true, opacity: 0.09, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
       lights: new THREE.PointsMaterial({ color: '#e070d0', size: 0.07 }),
     };
     const t = supertree(H, R, mats);
@@ -135,9 +177,21 @@ export function createGrove(scene) {
   const dg = new THREE.BufferGeometry().setFromPoints(deck); dg.setIndex(idx); dg.computeVertexNormals();
   root.add(new THREE.Mesh(dg, new THREE.MeshStandardMaterial({ color: '#3b3428', roughness: 0.7, emissive: '#5c4020', emissiveIntensity: 0.6, side: THREE.DoubleSide })));
   const rgeo = new THREE.BufferGeometry(); rgeo.setAttribute('position', new THREE.Float32BufferAttribute(rail, 3));
-  root.add(new THREE.LineSegments(rgeo, new THREE.LineBasicMaterial({ color: '#cfc2a8' })));
+  // balusters: thin steel posts (real geometry), and tube handrails along both edges
+  {
+    const ps = [];
+    for (let i = 0; i < rail.length; i += 6) {
+      const b = new THREE.CylinderGeometry(0.012, 0.012, 0.22, 5); b.translate(rail[i], rail[i + 1] + 0.11, rail[i + 2]); ps.push(b.toNonIndexed());
+    }
+    const steelM = new THREE.MeshStandardMaterial({ color: '#d8cfbd', metalness: 0.6, roughness: 0.35, emissive: '#3a2c1c', emissiveIntensity: 0.4 });
+    root.add(new THREE.Mesh(mergeGeometries(ps), steelM));
+    for (const off of [0.3, -0.3]) {
+      const hp = pts.map((p, i) => { const tng = arc.getTangentAt(i / (pts.length - 1)); return p.clone().add(new THREE.Vector3(-tng.z, 0, tng.x).multiplyScalar(off)).setY(Y + 0.22); });
+      root.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hp), 200, 0.018, 6, false), steelM));
+    }
+  }
   // top rails and the warm LED strip under the deck
-  for (const off of [0.3, -0.3]) root.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map((p, i) => { const tng = arc.getTangentAt(i / (pts.length - 1)); return p.clone().add(new THREE.Vector3(-tng.z, 0, tng.x).multiplyScalar(off)).setY(Y + 0.22); })), new THREE.LineBasicMaterial({ color: '#e8dcc0' })));
+
   const ledG = new THREE.BufferGeometry(); ledG.setAttribute('position', new THREE.Float32BufferAttribute(led, 3));
   root.add(new THREE.Points(ledG, new THREE.PointsMaterial({ color: '#d99a4a', size: 0.09 })));
   // brackets from each trunk out to the walkway
@@ -156,6 +210,7 @@ export function createGrove(scene) {
       for (const { mats, phase } of all) {
         const h = (0.83 + 0.09 * Math.sin(t * 0.11 + phase) + 1) % 1, l = 0.6 + 0.08 * Math.sin(t * 0.5 + phase * 2);
         mats.rib.color.setHSL(h, 0.75, l * 0.72);
+        mats.steel.emissive.setHSL(h, 0.8, 0.5);
         mats.lights.color.setHSL(h, 0.9, 0.62);
         mats.membrane.color.setHSL(h, 0.8, 0.2);
       }

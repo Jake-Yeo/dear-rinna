@@ -25,7 +25,7 @@ const QS = new URLSearchParams(location.search);
 // a reload always starts from the opening, not wherever the browser last left the page
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 if (!QS.get('ch')) scrollTo(0, 0);
-const PIXEL = true;   // pixel art is the only style now
+const PIXEL = QS.has('pixel');   // smooth, semi-realistic by default; ?pixel=1 brings back the pixel-art look
 let CAM = QS.get('cam') ? QS.get('cam').split(',').map(Number) : null;   // testing: ?cam=x,y,z,lookX,lookY,lookZ
 window.__cam = a => { CAM = a; };
 document.documentElement.classList.toggle('pixel', PIXEL);
@@ -46,11 +46,11 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 } catch (e) { $('noGL').hidden = false; $('gate').classList.remove('show'); throw e; }
-// Pixel-art resolution: about 420 pixels across on a phone held upright (800 on a wide screen). If her phone can't
-// keep up, it steps down towards the old 300 / 560, a notch at a time, and back up if it has room to spare.
+// Resolution: sharp (up to 1.75 render pixels per screen point; pixel-art mode: about 420 across an upright phone).
+// If her phone can't keep up it steps down a notch at a time, and back up if it has room to spare.
 let quality = 1;
-const Q_MIN = 300 / 420;
-const pixelRatio = (w, h) => PIXEL ? Math.min(1, ((w < h ? 420 : 800) * quality) / w) : Math.min(window.devicePixelRatio || 1, 2);
+const Q_MIN = PIXEL ? 300 / 420 : 0.5;
+const pixelRatio = (w, h) => PIXEL ? Math.min(1, ((w < h ? 420 : 800) * quality) / w) : Math.min(window.devicePixelRatio || 1, 1.75) * quality;
 function applyQuality() {
   const { w, h } = size();
   renderer.setDrawingBufferSize(w, h, pixelRatio(w, h));
@@ -73,11 +73,45 @@ const initialSize = size();
 const bufferSize = new THREE.Vector2();
 renderer.setDrawingBufferSize(initialSize.w, initialSize.h, pixelRatio(initialSize.w, initialSize.h));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
+// real shadows from the moon, drawn once when everything has arrived (nothing that casts them moves)
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.toneMappingExposure = 0.95;
 
 const camera = new THREE.PerspectiveCamera(52, initialSize.w / initialSize.h, 0.5, 3000);
 const bay = createBay(renderer, { pixel: PIXEL });
 const scene = bay.scene;
+// Smooth mode: every point of light is a soft round glow, not a square
+if (!PIXEL) {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,0.85)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  const dot = new THREE.CanvasTexture(c);
+  const soften = root => root.traverse(o => {
+    const m = o.isPoints && o.material;
+    if (!m || !m.isPointsMaterial || m.map || m.userData.soft) return;
+    m.map = dot; m.transparent = true; m.depthWrite = false; m.alphaTest = 0.01; m.userData.soft = true; m.needsUpdate = true;
+  });
+  soften(scene);
+  setTimeout(() => soften(scene), 4000);   // and the models that arrive later
+}
+// which things cast and catch the moon's shadows: solid things; not the sky, water, glass domes, lights or lines
+function castShadows() {
+  scene.traverse(o => {
+    if (!o.isMesh || o.userData.noShadow) return;
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (!m || m.transparent || m.isShaderMaterial && !m.userData.shadows || o.isReflector) return;
+    if (!o.receiveShadow) { o.castShadow = true; o.receiveShadow = true; (Array.isArray(o.material) ? o.material : [o.material]).forEach(mm => { mm.needsUpdate = true; }); }
+  });
+  renderer.shadowMap.needsUpdate = true;
+}
+castShadows();
+// once the models are in: shadows, and the real city captured for reflections
+const settle = () => { castShadows(); try { if (!PIXEL) bay.captureCity(); } catch (e) { console.warn('city capture', e); } };
+setTimeout(settle, 5000);
+setTimeout(settle, 12000);
 const fw = createFireworks(scene);
 const lanterns = createLanterns(scene);
 const field = createLanternField(scene, BAY);
@@ -577,6 +611,8 @@ function frame() {
   if (needsEnvironment) {
     bay.refreshEnvironment();
     needsEnvironment = false;
+    renderer.shadowMap.needsUpdate = true;
+    setTimeout(settle, 1500);
   }
   const now = performance.now(); const rawDt = (now - lastNow) / 1000, dt = Math.min(rawDt, 0.05); lastNow = now; elapsed += dt;
   watchPerformance(rawDt);

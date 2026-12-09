@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { floodlit } from './models.js';
 import { createShore, createForeground } from './shore.js';
 import { loadModels } from './models.js';
 import { makeMBS as buildMBS } from './mbs.js';
@@ -75,7 +76,7 @@ function makeSky() {
         vec3 d = normalize(vDir);
         float y = d.y;
         // base sky: deep slate overhead, warm sodium haze near the horizon
-        vec3 zen = vec3(0.004,0.009,0.032), mid = vec3(0.012,0.030,0.090), low = vec3(0.040,0.070,0.170), hor = vec3(0.20,0.13,0.22);
+        vec3 zen = vec3(0.0006,0.0012,0.0045), mid = vec3(0.0018,0.0035,0.012), low = vec3(0.006,0.010,0.028), hor = vec3(0.045,0.034,0.026);   // a real night: near-black above, a dull sodium glow low down
         vec3 c = mix(hor, low, smoothstep(-0.01, 0.05, y));
         c = mix(c, mid, smoothstep(0.04, 0.22, y));
         c = mix(c, zen, smoothstep(0.2, 0.75, y));
@@ -87,7 +88,7 @@ function makeSky() {
           cov = smoothstep(0.42, 0.78, cl) * smoothstep(0.0, 0.09, y);
           if (cov > 0.) {
             float under = 1. - smoothstep(0.3, 0.55, y);            // lower clouds catch more city light
-            vec3 cloud = mix(vec3(0.030,0.040,0.095), vec3(0.20,0.13,0.26), under * 0.9);
+            vec3 cloud = mix(vec3(0.004,0.006,0.012), vec3(0.05,0.038,0.028), under * 0.9);   // lit from below by the city: a dull orange-grey, as in photos
             cloud *= 0.75 + 0.5*fbm(uv*2.3 - time*0.01);
             c = mix(c, cloud, cov * 0.92);
           }
@@ -95,13 +96,13 @@ function makeSky() {
         // moon behind thin cloud: soft halo, disc dimmed by cover
         float m = max(dot(d, moonDir), 0.);
         float disc = smoothstep(0.99972, 0.99985, m);
-        c += vec3(0.62,0.6,0.55) * disc * (1. - cov*0.75);
-        c += vec3(0.10,0.095,0.085) * pow(m, 400.) * (1. - cov*0.4) + vec3(0.035,0.033,0.03) * pow(m, 30.) * (0.5 + cov);
+        c += vec3(0.55,0.54,0.5) * disc * (1. - cov*0.75);
+        c += vec3(0.04,0.04,0.036) * pow(m, 400.) * (1. - cov*0.4) + vec3(0.008,0.008,0.007) * pow(m, 30.) * (0.5 + cov);
         // a few stars in the clear patches high up
         if (y > 0.35) {
           vec2 sp = floor(d.xz / (y + 0.2) * 260.);
           float st = step(0.9985, h(sp)) * smoothstep(0.35, 0.8, y) * (1. - cov);
-          c += vec3(st) * 0.6 * (0.6 + 0.4*sin(time*2. + h(sp+3.)*40.));
+          c += vec3(st) * 0.25 * (0.6 + 0.4*sin(time*2. + h(sp+3.)*40.));   // (a city sky shows few stars)
         }
         gl_FragColor = vec4(c, 1.);
         #include <tonemapping_fragment>
@@ -126,29 +127,49 @@ function makeWater(renderer) {
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
       float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
         return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
-      float wave(vec2 p){ return n(p*vec2(0.5,1.6) + vec2(time*0.10, time*0.55)) + 0.5*n(p*vec2(1.3,3.8) - vec2(time*0.16, time*0.8)) + 0.25*n(p*vec2(3.1,7.) + time*0.9); }
+      // the surface: overlapping wave trains (each a different length, direction and speed) and a fine chop on top;
+      // returns the slope, from which the normal comes
+      vec2 waves(vec2 p, float detail, float fp){
+        vec2 sl = vec2(0.);
+        // direction, wavenumber (per unit), amplitude, speed
+        const int NW = 9;
+        vec4 W[NW];
+        W[0] = vec4(normalize(vec2( 1.0, 0.35)), 1.15, 0.050); W[1] = vec4(normalize(vec2( 0.7, 1.0)), 1.6, 0.034);
+        W[2] = vec4(normalize(vec2(-0.4, 1.0)), 2.3, 0.024);   W[3] = vec4(normalize(vec2( 1.0,-0.6)), 3.1, 0.017);
+        W[4] = vec4(normalize(vec2( 0.2, 1.0)), 4.4, 0.012);   W[5] = vec4(normalize(vec2(-1.0, 0.3)), 6.0, 0.008);
+        W[6] = vec4(normalize(vec2( 0.9, 0.9)), 8.3, 0.0056);  W[7] = vec4(normalize(vec2(-0.6,-1.0)), 11.5, 0.004);
+        W[8] = vec4(normalize(vec2( 1.0, 0.1)), 15.0, 0.003);
+        for (int i = 0; i < NW; i++){
+          float k = W[i].z, a = W[i].w;
+          // a wave shorter than a few pixels can't be drawn without moiré: fade it by the pixel's footprint
+          float fade = 1. - smoothstep(0.25, 0.7, k * fp);
+          float ph = dot(W[i].xy, p) * k + time * sqrt(9.8 * k) * 0.55 + float(i) * 1.7;
+          sl += W[i].xy * (a * k * cos(ph) * fade);
+        }
+        // chop: small, irregular, from noise
+        float e = 0.06; vec2 q = p * 5.0 + vec2(time * 0.6, time * 0.35);
+        sl += vec2(n(q + vec2(e,0.)) - n(q - vec2(e,0.)), n(q + vec2(0.,e)) - n(q - vec2(0.,e))) * 0.9 * (1. - smoothstep(0.05, 0.15, fp));
+        return sl;
+      }
       void main(){
         vec2 p = vWorld.xz;
-        float e = 0.12;
-        vec2 grad = vec2(wave(p+vec2(e,0.)) - wave(p-vec2(e,0.)), wave(p+vec2(0.,e)) - wave(p-vec2(0.,e)));
         float dist = length(vWorld.xz - cameraPosition.xz);
+        float detail = 1. - smoothstep(25., 180., dist);
+        float fp = length(fwidth(p));   // world units covered by this pixel
+        vec2 sl = waves(p, detail, fp) * (0.55 + 0.45 * (1. - smoothstep(120., 700., dist)));
+        vec3 N = normalize(vec3(-sl.x, 1., -sl.y));
         vec3 V = normalize(cameraPosition - vWorld);
-        // ripples push the reflection sideways a little and stretch it a lot vertically
-        vec4 uv = vUv; uv.x += grad.x * 0.022 * uv.w; uv.y += grad.y * 0.012 * uv.w;
+        // the mirror image, bent by the waves; tall lights smear into long vertical streaks as on real water
+        vec4 uv = vUv; uv.xy += vec2(N.x, N.z * 0.6) * 0.09 * uv.w;
         vec3 refl = vec3(0.); float wsum = 0.;
-        for (int i=0;i<9;i++){ float o = float(i-4); float w = exp(-o*o/9.); vec4 u = uv; u.y += o*0.0065*uv.w; refl += texture2DProj(tDiffuse, u).rgb * w; wsum += w; }
+        for (int i=0;i<9;i++){ float o = float(i-4); float w = exp(-o*o/10.); vec4 u = uv; u.y += o*0.0045*uv.w*(0.4+0.6*detail); refl += texture2DProj(tDiffuse, u).rgb * w; wsum += w; }
         refl /= wsum;
-        // bright reflections break up on the ripples into shimmering dashes, the way city lights do on a bay
-        float lum = dot(refl, vec3(0.3,0.55,0.15));
-        float chop = n(p*vec2(1.1,7.5) + vec2(time*0.25, time*1.7)) * n(p*vec2(2.3,4.1) - vec2(time*0.4, time*0.9));
-        float glint = smoothstep(0.08, 0.32, chop);
-        refl *= mix(1., 0.35 + 1.9*glint, smoothstep(0.25, 0.9, lum) * (1. - smoothstep(60., 260., dist)));
-        float fres = 0.03 + 0.97*pow(1. - clamp(V.y, 0., 1.), 5.);
-        vec3 deep = vec3(0.004,0.010,0.016);
-        vec3 c = deep + refl * (0.18 + 0.82*fres);
-        // ripple crests facing the sky catch a little of its glow, so the water has a surface up close
-        c += vec3(0.030,0.032,0.060) * smoothstep(0.02, 0.2, grad.y) * (1. - smoothstep(20., 140., dist));
-        c = mix(c, vec3(0.008,0.011,0.03), smoothstep(500., 2600., dist));
+        float fres = 0.02 + 0.98*pow(1. - clamp(dot(N, V), 0., 1.), 5.);
+        vec3 deep = vec3(0.003, 0.009, 0.014);
+        // a little light scattered back up through the steeper wave faces
+        deep += vec3(0.004, 0.016, 0.02) * smoothstep(0.02, 0.12, length(sl)) * detail;
+        vec3 c = mix(deep, refl, clamp(fres * 1.15 + 0.08, 0., 1.));
+        c = mix(c, vec3(0.0022,0.0026,0.0045), smoothstep(500., 2600., dist));
         gl_FragColor = vec4(c,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -290,27 +311,69 @@ function makeMBS() {
 }
 
 // ── ArtScience Museum: the white lotus, ten fingers of different heights
-function makeLotus() {
+// The ArtScience Museum, built smooth from photos: ten tapering petals ("the fingers of a welcoming hand") rising
+// from a bowl at the centre, in an open arc, the middle ones tallest; each petal's tip is cut at an angle and
+// glazed as a skylight. The bowl stands on slanted columns over its lotus pond. White fibre-reinforced skin,
+// floodlit from round the pond at night.
+function makeLotus(pos = new THREE.Vector3(-36.2, 0, 37.5), rotY = 0.35) {
   const g = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: '#d9d6d0', roughness: 0.55, metalness: 0.15, emissive: '#3a332b', emissiveIntensity: 0.55, envMapIntensity: 0.7 });
-  const N = 10;
+  const toWorld = new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY), new THREE.Vector3(1, 1, 1));
+  const lampsLocal = [[0, 0.4, 9], [6.5, 0.4, 6.5], [-6.5, 0.4, 6.5], [8, 0.4, -2], [-8, 0.4, -2], [0, 0.4, -6], [0, 16, 2]];
+  const lampCol = [[0.55, 0.5, 0.44, 7], [0.5, 0.46, 0.4, 7], [0.5, 0.46, 0.4, 7], [0.45, 0.42, 0.38, 7], [0.45, 0.42, 0.38, 7], [0.4, 0.38, 0.34, 7], [0.03, 0.03, 0.04, 20]];
+  const lamps = lampsLocal.map((l, i) => { const w = new THREE.Vector3(...l).applyMatrix4(toWorld); return [w.x, w.y, w.z, ...lampCol[i]]; });
+  const skin = floodlit(new THREE.MeshStandardMaterial({ color: '#ece8e0', roughness: 0.38, metalness: 0.0, emissive: '#0c0b0a', envMapIntensity: 0.8, side: THREE.DoubleSide }), lamps);
+  const parts = [], lights = [];
+  const N = 10, RIM = 3.1, Y0 = 2.8;
   for (let i = 0; i < N; i++) {
-    const t = i / (N - 1), a = -1.15 + t * 2.3;
-    const L = 6.5 + 4.2 * Math.cos(a * 1.1);
-    const prof = [];
-    for (let k = 0; k <= 14; k++) { const s = k / 14; prof.push(new THREE.Vector2(1.35 * Math.pow(Math.sin(Math.PI * Math.min(1, s * 0.92 + 0.08)), 0.75) * (1 - s * 0.45), s * L)); }
-    prof.push(new THREE.Vector2(0, L));
-    const geo = new THREE.LatheGeometry(prof, 14);
-    geo.scale(1, 1, 0.42);
-    const p = new THREE.Mesh(geo, mat);
-    p.position.set(Math.sin(a) * 2.2, 2.4, Math.cos(a) * -0.6);
-    p.rotation.set(-0.32, 0, -a * 0.85);
-    g.add(p);
+    // petals all round a ring, packed so they touch at the base: tall at the back, short and leaning out at the front
+    const phi = (i / N) * Math.PI * 2 + 0.31, back = (1 + Math.cos(phi)) / 2;
+    const L = 3.6 + 4.8 * Math.pow(back, 1.3);
+    const tilt = (20 + 42 * (1 - back)) * Math.PI / 180;
+    const Rh = new THREE.Vector3(Math.sin(phi), 0, -Math.cos(phi) * 0.8).normalize();      // outward
+    const side = new THREE.Vector3(Rh.z, 0, -Rh.x);                                         // across the petal
+    const B = new THREE.Vector3(Math.sin(phi) * RIM, Y0, -Math.cos(phi) * RIM * 0.8);
+    const w0 = 1.85 + 0.45 * back, th0 = 0.36;   // broad and flat, overlapping their neighbours like a lotus
+    const S = t => B.clone().addScaledVector(Rh, Math.sin(tilt) * L * t + 0.7 * t * t).addScaledVector(new THREE.Vector3(0, 1, 0), Math.cos(tilt) * L * t - 0.25 * t * t * t);
+    const NT = 26, NA = 22, pos = [], idx = [];
+    for (let k = 0; k <= NT; k++) {
+      const t = k / NT, c = S(t);
+      const T = S(Math.min(1, t + 0.01)).sub(S(Math.max(0, t - 0.01))).normalize();
+      const Nn = side.clone().cross(T).normalize();
+      const w = w0 * (1 + 0.35 * Math.sin(Math.PI * Math.min(1, t * 1.4))) * (1 - 0.5 * t), th = th0 * (1 - 0.5 * t);   // widest a third of the way up
+      for (let j = 0; j <= NA; j++) {
+        const a = (j / NA) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+        const cut = t > 0.82 ? (t - 0.82) / 0.18 * (0.5 + 0.5 * sa) * 0.9 : 0;   // the tip is cut at a slant (outer face shorter)
+        const lens = Math.sign(ca) * Math.pow(Math.abs(ca), 0.55);   // crisp edges
+        const q = c.clone().addScaledVector(side, lens * w).addScaledVector(Nn, sa * th * (1 - 0.35 * ca * ca)).addScaledVector(T, -cut * 0.9);
+        pos.push(q.x, q.y, q.z);
+      }
+    }
+    for (let k = 0; k < NT; k++) for (let j = 0; j < NA; j++) { const a0 = k * (NA + 1) + j, b0 = a0 + NA + 1; idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1); }
+    // the tip: closed by a slanted glazed face
+    const tipC = S(1), tipStart = NT * (NA + 1);
+    pos.push(tipC.x, tipC.y, tipC.z); const ci = pos.length / 3 - 1;
+    for (let j = 0; j < NA; j++) idx.push(tipStart + j, tipStart + j + 1, ci);
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); pg.setIndex(idx); pg.computeVertexNormals();
+    parts.push(pg);
+    const T1 = S(1).sub(S(0.97)).normalize();
+    const sky = new THREE.CircleGeometry(1, 20); sky.scale(w0 * 0.5, th0 * 0.32, 1);
+    sky.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), T1)); sky.translate(tipC.x + T1.x * 0.01, tipC.y + T1.y * 0.01, tipC.z + T1.z * 0.01);
+    lights.push(sky);
   }
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.8, 2.4, 32), new THREE.MeshStandardMaterial({ color: '#23252c', roughness: 0.6, emissive: '#ffcf96', emissiveIntensity: 0.12 }));
-  base.position.y = 1.2; g.add(base);
-  const up = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW(), color: '#ffd6a0', transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false }));
-  up.scale.set(16, 10, 1); up.position.y = 4; g.add(up);
+  // the bowl at the centre, and the slanted columns under it
+  const bowl = new THREE.LatheGeometry([[0.2, 1.0], [1.8, 1.2], [2.9, 1.9], [3.4, 2.8], [3.2, 3.4]].map(([r, y]) => new THREE.Vector2(r, y)), 48);
+  bowl.scale(1, 1, 0.8); bowl.deleteAttribute('uv'); parts.push(bowl);
+  const cols = [];
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2, top = new THREE.Vector3(Math.cos(a) * 1.4, 1.35, Math.sin(a) * 0.9), bot = new THREE.Vector3(Math.cos(a + 0.5) * 2.2, 0, Math.sin(a + 0.5) * 1.5);
+    const c = new THREE.CylinderGeometry(0.1, 0.14, top.distanceTo(bot), 10);
+    c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), top.clone().sub(bot).normalize()));
+    const m = top.clone().add(bot).multiplyScalar(0.5); c.translate(m.x, m.y, m.z); cols.push(c.toNonIndexed());
+  }
+  g.add(new THREE.Mesh(mergeGeometries(parts.map(p => p.index ? p.toNonIndexed() : p)), skin));
+  g.add(new THREE.Mesh(mergeGeometries(cols), skin));
+  g.add(new THREE.Mesh(mergeGeometries(lights), new THREE.MeshBasicMaterial({ color: '#ffe6c0', side: THREE.DoubleSide })));
+  g.position.copy(pos); g.rotation.y = rotY;
   return g;
 }
 
@@ -342,60 +405,124 @@ function makeSupertree(h, hue) {
 }
 
 // ── Gardens by the Bay conservatories: two low glass shells
-// The Gardens' conservatories: glass gridshells on a steel frame, lit from inside: the Flower Dome full of
-// flower beds and olive trees, the Cloud Forest with its planted mountain and waterfall
-function makeDome(rx, ry, rz, cloud = false) {
+// The Gardens' conservatories, from photos: not domes but two leaning glass shells, like seashells lying on the
+// ground: low at one end, swelling to a high crown near the other, with white steel arches thrown across them at
+// intervals and a fine glass grid between. At night the arches glow white and the planting shows warm inside.
+// L: half-length, W: half-width, H: crown height, peak: where along the length the crown is (-1…1)
+function makeDome(L, W, H, peak = 0.35, cloud = false) {
   const g = new THREE.Group();
-  const geo = new THREE.SphereGeometry(1, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2); geo.scale(rx, ry, rz);
-  g.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#28414a', metalness: 0.3, roughness: 0.15, emissive: cloud ? '#2f6a5a' : '#5a6a4a', emissiveIntensity: 0.45, transparent: true, opacity: 0.55, depthWrite: false, envMapIntensity: 1.4 })));
-  // the steel gridshell: arches over the top and rings round it
-  const L = [], P = (u, v) => [Math.cos(u) * Math.cos(v) * rx, Math.sin(v) * ry + 0.02, Math.sin(u) * Math.cos(v) * rz];
-  for (let i = 0; i < 28; i++) { const u = (i / 28) * Math.PI * 2; for (let k = 0; k < 8; k++) L.push(...P(u, (k / 8) * Math.PI / 2), ...P(u, ((k + 1) / 8) * Math.PI / 2)); }
-  for (let k = 1; k < 7; k++) { const v = (k / 8) * Math.PI / 2; for (let i = 0; i < 56; i++) L.push(...P((i / 56) * Math.PI * 2, v), ...P(((i + 1) / 56) * Math.PI * 2, v)); }
-  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(L, 3));
-  g.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: '#a9c4c8', transparent: true, opacity: 0.55 })));
-  // what's inside, glowing through the glass
+  const halfW = u => W * Math.pow(Math.max(0, 1 - u * u), 0.42) * (1 + 0.12 * u);       // footprint: broader at the high end
+  const crown = u => H * Math.pow(Math.max(0, 1 - Math.pow((u - peak) / (1 + Math.sign(u - peak) * peak), 2)), 0.55);
+  const P = (u, v) => {   // u along (-1…1), v across (-1…1)
+    const w = halfW(u), h = crown(u);
+    return new THREE.Vector3(u * L, h * Math.pow(Math.max(0, 1 - v * v), 0.62), v * w);
+  };
+  // the glass skin
+  const NU = 64, NV = 32, pos = [], idx = [];
+  for (let i = 0; i <= NU; i++) for (let j = 0; j <= NV; j++) { const q = P(-1 + 2 * i / NU, -1 + 2 * j / NV); pos.push(q.x, q.y, q.z); }
+  for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) { const a0 = i * (NV + 1) + j; idx.push(a0, a0 + 1, a0 + NV + 1, a0 + 1, a0 + NV + 2, a0 + NV + 1); }
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); sg.setIndex(idx); sg.computeVertexNormals();
+  const glass = new THREE.MeshStandardMaterial({ color: '#1a2630', metalness: 0.6, roughness: 0.12, emissive: cloud ? '#3a6a58' : '#5a5a40', emissiveIntensity: 0.35, transparent: true, opacity: 0.62, depthWrite: false, envMapIntensity: 1.4, side: THREE.DoubleSide });
+  g.add(new THREE.Mesh(sg, glass));
+  // the arches: white steel, lit, thrown across the shell at intervals; and the lighter glazing grid between
+  const arches = [], grid = [];
+  const NA = cloud ? 9 : 13;
+  for (let k = 1; k < NA; k++) {
+    const u = -1 + 2 * k / NA;
+    const pts = []; for (let j = 0; j <= 40; j++) pts.push(P(u, -1 + 2 * j / 40));
+    const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, cloud ? 0.11 : 0.13, 5, false);
+    arches.push(tube);
+  }
+  for (let j = 1; j < 12; j++) { const v = -1 + 2 * j / 12; for (let i = 0; i < NU; i++) { const a0 = P(-1 + 2 * i / NU, v), b0 = P(-1 + 2 * (i + 1) / NU, v); grid.push(a0.x * 1.003, a0.y * 1.006 + 0.03, a0.z * 1.006, b0.x * 1.003, b0.y * 1.006 + 0.03, b0.z * 1.006); } }
+  for (let i = 0; i <= 40; i++) { const u = -1 + 2 * i / 40; for (let j = 0; j < NV; j++) { const a0 = P(u, -1 + 2 * j / NV), b0 = P(u, -1 + 2 * (j + 1) / NV); grid.push(a0.x * 1.003, a0.y * 1.006 + 0.03, a0.z * 1.006, b0.x * 1.003, b0.y * 1.006 + 0.03, b0.z * 1.006); } }
+  g.add(new THREE.Mesh(mergeGeometries(arches), new THREE.MeshStandardMaterial({ color: '#e8eef2', emissive: '#cfe0ea', emissiveIntensity: 0.75, roughness: 0.4, metalness: 0.3 })));
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(grid, 3));
+  g.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: '#8fa7b8', transparent: true, opacity: 0.35 })));
+  // inside: planting and its lights glowing through
   const pts = [], col = [], c = new THREE.Color();
-  for (let i = 0; i < 520; i++) {
-    const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * 0.85;
-    const x = Math.cos(a) * r * rx, z = Math.sin(a) * r * rz;
-    const y = cloud ? Math.max(0.3, (1 - r / 0.5) * ry * 0.8) * rnd() + 0.3 : 0.3 + rnd() * 0.8;
-    c.set(cloud ? (rnd() < 0.7 ? '#6fd08a' : '#cfeee0') : (rnd() < 0.5 ? '#ff9a6a' : rnd() < 0.5 ? '#ffd36a' : '#ff7ab0'));
-    pts.push(x, y, z); col.push(c.r, c.g, c.b);
+  for (let i = 0; i < 900; i++) {
+    const u = rnd() * 2 - 1, v = (rnd() * 2 - 1) * 0.85, q = P(u, v);
+    const y = cloud ? q.y * (0.2 + 0.7 * rnd()) : 0.25 + rnd() * Math.min(1.4, q.y * 0.5);
+    c.set(cloud ? (rnd() < 0.75 ? '#5fc07a' : '#d4f0e0') : (rnd() < 0.4 ? '#ff9a6a' : rnd() < 0.5 ? '#ffd36a' : rnd() < 0.5 ? '#ff7ab0' : '#9ad07a'));
+    pts.push(q.x * 0.92, y, q.z * 0.92); col.push(c.r, c.g, c.b);
   }
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); pg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.add(new THREE.Points(pg, new THREE.PointsMaterial({ size: 0.22, vertexColors: true })));
-  if (cloud) {   // the mountain, and the waterfall down its side
-    const m = new THREE.Mesh(new THREE.ConeGeometry(rx * 0.32, ry * 0.85, 10), new THREE.MeshStandardMaterial({ color: '#1f3a2a', emissive: '#2c5a3c', emissiveIntensity: 0.6, roughness: 0.9 }));
-    m.position.y = ry * 0.42; g.add(m);
-    const w = new THREE.Mesh(new THREE.PlaneGeometry(0.5, ry * 0.8), new THREE.MeshBasicMaterial({ color: '#d8f2ff', transparent: true, opacity: 0.8 }));
-    w.position.set(rx * 0.12, ry * 0.42, rz * 0.2); g.add(w);
+  g.add(new THREE.Points(pg, new THREE.PointsMaterial({ size: 0.28, vertexColors: true })));
+  if (cloud) {   // the Cloud Mountain, planted, with its waterfall
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(W * 0.18, W * 0.3, H * 0.82, 12), new THREE.MeshStandardMaterial({ color: '#244a30', emissive: '#2c5a3c', emissiveIntensity: 0.5, roughness: 0.9 }));
+    m.position.set(peak * L, H * 0.41, 0); g.add(m);
+    const wf = new THREE.Mesh(new THREE.PlaneGeometry(0.7, H * 0.75), new THREE.MeshBasicMaterial({ color: '#d8f2ff', transparent: true, opacity: 0.8 }));
+    wf.position.set(peak * L + W * 0.2, H * 0.4, W * 0.2); wf.rotation.y = 0.6; g.add(wf);
   }
   return g;
 }
 
-// ── Singapore Flyer
+// The Singapore Flyer, from photos and its specs: 165 m to the top, a 150 m wheel whose hub sits on two slender
+// white A-frame legs over a three-storey glass terminal; the rim is a tubular truss (two rings tied by a lattice),
+// spun to the hub by fans of cables from both rings; 28 glass capsules hang outside the rim, lit from inside.
 function makeFlyer() {
   const g = new THREE.Group(), wheel = new THREE.Group();
-  const Rw = 16.5;
-  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(Rw, 0.16, 6, 160), new THREE.MeshBasicMaterial({ color: '#c9d4e6' })));
-  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(Rw - 1.0, 0.08, 6, 160), new THREE.MeshBasicMaterial({ color: '#7d8bb0' })));
+  const Rw = 13.9, HUB = 30.6 - Rw, D = 0.55;   // (bottom of the rim about 15 m up)            // radius, hub height, half the rim's depth
+  const white = new THREE.MeshStandardMaterial({ color: '#e9edf2', roughness: 0.35, metalness: 0.6, emissive: '#9fb0c8', emissiveIntensity: 0.35 });
+  // the rim: two rings and the lattice between them
+  for (const z of [-D, D]) { const r = new THREE.Mesh(new THREE.TorusGeometry(Rw, 0.12, 8, 200), white); r.position.z = z; wheel.add(r); }
+  const inner = new THREE.Mesh(new THREE.TorusGeometry(Rw - 0.7, 0.07, 6, 200), white); wheel.add(inner);
+  const lat = [];
+  const N = 112;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2, b = ((i + 1) / N) * Math.PI * 2;
+    const P = (ang, r, z) => new THREE.Vector3(Math.cos(ang) * r, Math.sin(ang) * r, z);
+    lat.push(P(a, Rw, -D), P(b, Rw, D), P(a, Rw, D), P(b, Rw, -D), P(a, Rw, -D), P(a, Rw - 0.7, 0), P(a, Rw, D), P(a, Rw - 0.7, 0));
+  }
+  wheel.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lat), new THREE.LineBasicMaterial({ color: '#c9d3e2' })));
+  // spokes: cables from each side of the hub to the far ring, so they cross when seen side-on
   const sp = [];
-  for (let i = 0; i < 56; i++) { const a = (i / 56) * Math.PI * 2; sp.push(new THREE.Vector3(Math.cos(a) * 0.6, Math.sin(a) * 0.6, i % 2 ? 0.5 : -0.5), new THREE.Vector3(Math.cos(a) * (Rw - 1), Math.sin(a) * (Rw - 1), 0)); }
-  wheel.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(sp), new THREE.LineBasicMaterial({ color: '#56648a', transparent: true, opacity: 0.55 })));
-  const cap = new THREE.CapsuleGeometry(0.55, 1.2, 3, 8); cap.rotateZ(Math.PI / 2);
-  const caps = [];
-  for (let i = 0; i < 28; i++) { const a = (i / 28) * Math.PI * 2; const c = cap.clone(); c.translate(Math.cos(a) * (Rw + 0.7), Math.sin(a) * (Rw + 0.7), 0); caps.push(c); }
-  wheel.add(new THREE.Mesh(mergeGeometries(caps), new THREE.MeshBasicMaterial({ color: '#e6dcc6' })));
-  wheel.position.y = Rw + 6;
+  for (let i = 0; i < 64; i++) { const a = (i / 64) * Math.PI * 2, z = i % 2 ? 2.2 : -2.2; sp.push(new THREE.Vector3(Math.cos(a) * 0.9, Math.sin(a) * 0.9, z), new THREE.Vector3(Math.cos(a) * (Rw - 0.7), Math.sin(a) * (Rw - 0.7), -z * 0.2)); }
+  wheel.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(sp), new THREE.LineBasicMaterial({ color: '#8f9db8', transparent: true, opacity: 0.6 })));
+  // the hub and its spindle
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 4.6, 20), white); hub.rotation.x = Math.PI / 2; wheel.add(hub);
+  // capsules: glass pods on the outside of the rim, each lit, with a frame round the middle
+  const glass = new THREE.MeshStandardMaterial({ color: '#9ec4d8', roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.55, emissive: '#cfe6f2', emissiveIntensity: 0.45, envMapIntensity: 1.5 });
+  const cap = new THREE.CapsuleGeometry(0.62, 1.5, 6, 14); cap.rotateX(Math.PI / 2);
+  const band = new THREE.TorusGeometry(0.64, 0.05, 4, 16);
+  const caps = [], bands = [], inside = [];
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * Math.PI * 2, r = Rw + 1.0;
+    const c = cap.clone(); c.translate(Math.cos(a) * r, Math.sin(a) * r, 0); caps.push(c);
+    const bd = band.clone(); bd.translate(Math.cos(a) * r, Math.sin(a) * r, 0); bands.push(bd);
+    inside.push(Math.cos(a) * r, Math.sin(a) * r, 0);
+  }
+  wheel.add(new THREE.Mesh(mergeGeometries(caps), glass));
+  wheel.add(new THREE.Mesh(mergeGeometries(bands), white));
+  const ig = new THREE.BufferGeometry(); ig.setAttribute('position', new THREE.Float32BufferAttribute(inside, 3));
+  wheel.add(new THREE.Points(ig, new THREE.PointsMaterial({ color: '#dff0ff', size: 0.9, transparent: true, opacity: 0.55 })));
+  // a string of LEDs round the rim
+  const led = []; for (let i = 0; i < 360; i++) { const a = (i / 360) * Math.PI * 2; for (const z of [-D, D]) led.push(Math.cos(a) * (Rw + 0.13), Math.sin(a) * (Rw + 0.13), z); }
+  const lg2 = new THREE.BufferGeometry(); lg2.setAttribute('position', new THREE.Float32BufferAttribute(led, 3));
+  wheel.add(new THREE.Points(lg2, new THREE.PointsMaterial({ color: '#cfe4ff', size: 0.12 })));
+  wheel.position.y = HUB;
   g.add(wheel);
-  g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(-7, 4, 3), new THREE.Vector3(0, Rw + 6, 0), new THREE.Vector3(7, 4, -3), new THREE.Vector3(0, Rw + 6, 0),
-    new THREE.Vector3(-7, 4, -3), new THREE.Vector3(0, Rw + 6, 0), new THREE.Vector3(7, 4, 3), new THREE.Vector3(0, Rw + 6, 0)]), new THREE.LineBasicMaterial({ color: '#4a5676' })));
-  const tt = facade({ cols: 40, rows: 4, lit: 0.8, warm: 0.9, full: 0.3, w: 512, h: 64, fx: 0.95, fy: 0.7 });
-  tt.repeat.set(1 / 24, 1 / 4);
-  const base = new THREE.Mesh(boxGeo(0, 0, 24, 9, 4, 24, 4), new THREE.MeshStandardMaterial({ color: '#191d26', emissive: '#ffffff', emissiveMap: tt, emissiveIntensity: 0.7 }));
-  g.add(base);
+  // the legs: two A-frames, one each side of the wheel, from the terminal roof up to the ends of the spindle
+  const legs = [];
+  for (const z of [-2.6, 2.6]) for (const x of [-7.5, 7.5]) {
+    const a = new THREE.Vector3(x, 0, z * 1.6), b = new THREE.Vector3(0, HUB, z);
+    const L = a.distanceTo(b), c = new THREE.CylinderGeometry(0.32, 0.45, L, 10);
+    c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
+    c.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); legs.push(c);
+  }
+  g.add(new THREE.Mesh(mergeGeometries(legs), white));
+  // the terminal: a three-storey oval of glass wrapped round the wheel's foot (as in photos from above), lit warm,
+  // under a broad roof garden
+  const tt = facade({ cols: 80, rows: 3, lit: 0.85, warm: 0.9, full: 0.5, w: 1024, h: 64, fx: 0.97, fy: 0.85 });
+  tt.repeat.set(1, 1);
+  const shell = new THREE.CylinderGeometry(1, 1, 2.8, 64, 1, true); shell.scale(17, 1, 9.5); shell.translate(0, 1.4, -4);
+  g.add(new THREE.Mesh(shell, new THREE.MeshStandardMaterial({ color: '#1b2430', metalness: 0.7, roughness: 0.12, emissive: '#ffffff', emissiveMap: tt, emissiveIntensity: 0.65, envMapIntensity: 1.3, side: THREE.DoubleSide })));
+  const roofG = new THREE.CylinderGeometry(1, 1, 0.3, 64); roofG.scale(17.6, 1, 10); roofG.translate(0, 2.95, -4);
+  const hole = new THREE.Mesh(roofG, new THREE.MeshStandardMaterial({ color: '#2e3a2c', roughness: 0.9, emissive: '#1a221a' }));
+  g.add(hole);
+  // the band of warm light under the roof's edge
+  const edge = new THREE.Mesh(new THREE.TorusGeometry(1, 0.012, 4, 96), new THREE.MeshBasicMaterial({ color: '#ffd29a' }));
+  edge.scale.set(17.7, 10.1, 1); edge.rotation.x = Math.PI / 2; edge.position.set(0, 2.78, -4); g.add(edge);
   g.userData.wheel = wheel;
   return g;
 }
@@ -441,11 +568,11 @@ function makeDurians() {
     const m = new THREE.Mesh(geo, mat); m.position.set(dx, 0.5, dz); g.add(m);
     // shades laid in rings, each ring offset half a step, fewer towards the crown
     const list = [], up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), tilt = new THREE.Quaternion();
-    const rings = 15, M = new THREE.Matrix4();
+    const rings = 30, M = new THREE.Matrix4();
     for (let k = 0; k < rings; k++) {
       const v = ((k + 0.5) / rings) * Math.PI / 2 * 0.97;
       const circ = 2 * Math.PI * Math.pow(Math.cos(v), 0.78) * (rx + rz) / 2;
-      const n = Math.max(6, Math.round(circ / 1.05));
+      const n = Math.max(6, Math.round(circ / 0.55));
       for (let i = 0; i < n; i++) {
         const u = ((i + (k % 2) * 0.5) / n) * Math.PI * 2;
         const p = P(u, v), du = P(u + 0.01, v).sub(p), dv = P(u, v + 0.01).sub(p);
@@ -453,7 +580,7 @@ function makeDurians() {
         q.setFromUnitVectors(up, nrm);
         tilt.setFromAxisAngle(du.normalize(), -0.35);      // fins lean down, shading the glass from the midday sun
         q.premultiply(tilt);
-        const sz = 0.62 + Math.cos(v) * 0.2;
+        const sz = 0.33 + Math.cos(v) * 0.1;
         M.compose(p.add(new THREE.Vector3(dx, 0.5, dz)), q, new THREE.Vector3(sz * 1.25, sz * 0.9, sz * 1.25));
         list.push(M.clone());
       }
@@ -501,10 +628,18 @@ export function createBay(renderer, { pixel = false } = {}) {
   // pixel art: windows ~2.6x bigger so each room lands on a whole art pixel
   const WS = pixel ? 2.0 : 1;
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2('#141a33', 0.00095);   // thin enough to see the city out to the horizon
-  scene.add(new THREE.HemisphereLight('#3d4766', '#2b2018', 0.55));
-  const moon = new THREE.DirectionalLight('#a7b5d6', 0.25); moon.position.copy(MOON_DIR).multiplyScalar(100); scene.add(moon);
-  const cityFill = new THREE.DirectionalLight('#ffb37a', 0.22); cityFill.position.set(0.2, 0.35, 1); scene.add(cityFill);
+  scene.fog = new THREE.FogExp2('#07080d', 0.00095);   // thin enough to see the city out to the horizon
+  // night lighting, after photos: little flat ambient light, a moon strong enough to cast real shadows (computed
+  // once: nothing that casts them moves), and the warm glow of the city from low down
+  scene.add(new THREE.HemisphereLight('#1c2233', '#1a140f', 0.12));
+  const moon = new THREE.DirectionalLight('#9fb0d0', 0.3);
+  const SHC = new THREE.Vector3(0, 0, 100);   // centre of the detailed map
+  moon.position.copy(SHC).addScaledVector(MOON_DIR, 600); moon.target.position.copy(SHC); scene.add(moon, moon.target);
+  moon.castShadow = true;
+  moon.shadow.mapSize.set(2048, 2048);
+  Object.assign(moon.shadow.camera, { left: -380, right: 380, top: 380, bottom: -380, near: 100, far: 1300 });
+  moon.shadow.bias = -0.0008; moon.shadow.normalBias = 0.6; moon.shadow.radius = 3;
+  const cityFill = new THREE.DirectionalLight('#ffb37a', 0.1); cityFill.position.set(0.2, 0.35, 1); scene.add(cityFill);
 
   const sky = makeSky(); scene.add(sky);
   // environment map from the sky, so glass and steel reflect the clouds and city glow
@@ -519,8 +654,24 @@ export function createBay(renderer, { pixel = false } = {}) {
     const envScene = new THREE.Scene();
     const envSky = makeSky();
     envScene.add(envSky);
+    // the city round the horizon, so glass towers reflect lit windows and street glow, not just sky
+    const cc = document.createElement('canvas'); cc.width = 1024; cc.height = 128;
+    const cx = cc.getContext('2d');
+    cx.fillStyle = '#010203'; cx.fillRect(0, 0, 1024, 128);
+    for (let i = 0; i < 1800; i++) {
+      const x = Math.random() * 1024, h = 128 - Math.pow(Math.random(), 1.6) * 110, warm = Math.random() < 0.65;
+      cx.fillStyle = warm ? `rgba(255,${190 + Math.random() * 50 | 0},${120 + Math.random() * 60 | 0},${0.25 + Math.random() * 0.5})` : `rgba(200,220,255,${0.2 + Math.random() * 0.4})`;
+      cx.fillRect(x, h, 2, 2);
+    }
+    const glow = cx.createLinearGradient(0, 128, 0, 40); glow.addColorStop(0, 'rgba(255,150,80,0.1)'); glow.addColorStop(1, 'rgba(255,150,80,0)');
+    cx.fillStyle = glow; cx.fillRect(0, 0, 1024, 128);
+    const ct = new THREE.CanvasTexture(cc); ct.colorSpace = THREE.SRGBColorSpace; ct.wrapS = THREE.RepeatWrapping; ct.repeat.set(3, 1);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(50, 50, 9, 48, 1, true), new THREE.MeshBasicMaterial({ map: ct, side: THREE.BackSide, fog: false }));
+    band.position.y = 3.5; envScene.add(band);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(50, 32), new THREE.MeshBasicMaterial({ color: '#0a0b10', fog: false }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -1; envScene.add(floor);
     try {
-      const next = pmrem.fromScene(envScene, 0.03);
+      const next = pmrem.fromScene(envScene, 0.05);
       scene.environment = next.texture;
       environmentTarget?.dispose();
       environmentTarget = next;
@@ -530,12 +681,31 @@ export function createBay(renderer, { pixel = false } = {}) {
       envSky.material.dispose();
     }
   }
+  // the real city as the environment: rendered once into a cube map from above the bay, so every glass tower
+  // reflects the actual lit buildings, roads and water round it, not a painted stand-in (nothing big moves)
+  let cityEnv = null;
+  function captureCity(at = new THREE.Vector3(10, 22, 70)) {
+    const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: false });
+    const cam = new THREE.CubeCamera(1, 4000, rt); cam.position.copy(at);
+    const hide = [];
+    scene.traverse(o => { if (o.isReflector || o.isPoints || o.userData.noEnvCapture) { if (o.visible) { hide.push(o); o.visible = false; } } });
+    const prevEnv = scene.environment;
+    cam.update(renderer, scene);
+    hide.forEach(o => { o.visible = true; });
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    try {
+      const next = pmrem.fromCubemap(rt.texture);
+      scene.environment = next.texture;
+      cityEnv?.dispose(); cityEnv = next;
+      if (prevEnv && environmentTarget && prevEnv === environmentTarget.texture) { environmentTarget.dispose(); environmentTarget = null; }
+    } finally { pmrem.dispose(); rt.dispose(); }
+  }
   refreshEnvironment();
 
   const water = makeWater(renderer); scene.add(water);
   const mbs = buildMBS({ WS }); scene.add(mbs);
   // the landmarks we have models for stand where they really are (from the OpenStreetMap footprints)
-  const lotus = makeLotus(); lotus.position.set(-36.2, 0, 37.5); lotus.rotation.y = 0.35; scene.add(lotus);
+  const lotus = makeLotus(new THREE.Vector3(-36.2, 0, 37.5), 0.35); scene.add(lotus);
   const flyer = makeFlyer(); flyer.position.set(-134.4, 0, -11.7); flyer.rotation.y = 0.7; scene.add(flyer);
   const durians = makeDurians(); durians.position.set(-65, 0, 146); durians.rotation.y = Math.atan2(-6, 21) - Math.PI; durians.scale.set(0.85, 1, 0.85); scene.add(durians);   // Concert Hall, then the Theatre to its north
 
@@ -548,8 +718,9 @@ export function createBay(renderer, { pixel = false } = {}) {
   scene.add(new THREE.Points(glg, new THREE.PointsMaterial({ color: '#ffd6a0', size: 0.22 })));
   // the Flower Dome and the Cloud Forest, on the waterfront north-east of the grove
   // (real sizes from the map: the Flower Dome about 175 m long and 38 m high, the Cloud Forest 58 m high)
-  const d1 = makeDome(16, 7, 9.4); d1.position.set(-52.7, 0.75, -81.8); d1.rotation.y = -1.356; scene.add(d1);
-  const d2 = makeDome(9.6, 10.8, 9, true); d2.position.set(-51.5, 0.75, -114.4); scene.add(d2);
+  // (real sizes from the map: the Flower Dome about 175 m long, 38 m high; the Cloud Forest 58 m high)
+  const d1 = makeDome(16.5, 9.5, 7.2, 0.3); d1.position.set(-52.7, 0.75, -81.8); d1.rotation.y = -1.356; scene.add(d1);
+  const d2 = makeDome(11, 9.5, 10.8, 0.25, true); d2.position.set(-51.5, 0.75, -114.4); d2.rotation.y = -1.1; scene.add(d2);
 
   // skylines and the Merlion's waterfront
   const city = makeOsmCity({ WS }); scene.add(city);
@@ -584,17 +755,12 @@ export function createBay(renderer, { pixel = false } = {}) {
   // real models replace the hand-built stand-ins as they arrive
   loadModels(scene, {
     windowScale: WS,
-    onLotus: holder => {
-      holder.position.copy(lotus.position);
-      holder.rotation.y = lotus.rotation.y + Math.PI;
-      scene.add(holder);
-      removeStandIn(lotus);
-    },
+    // (the ArtScience Museum is built in code now, smooth: the downloaded model was too faceted)
   });
 
   let laserLevel = 0;
   return {
-    scene, water, foreground: fg, refreshEnvironment, releaseEnvironment, traffic,
+    scene, water, foreground: fg, refreshEnvironment, releaseEnvironment, captureCity, traffic, moon,
     setLasers(v) { laserLevel = v; },
     update(t, dt) {
       sky.material.uniforms.time.value = t;

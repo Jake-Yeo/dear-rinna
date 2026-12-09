@@ -2,7 +2,8 @@
 // One Fullerton, The Fullerton Hotel lit gold, and Clifford Pier. The Merlion faces east, across
 // the water to Marina Bay Sands.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { floodlit } from './models.js';
 import { facadeMaterial } from './facade.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -12,7 +13,7 @@ const LAND_Y = 0.75;
 
 // floodlights from the front-left and below: baked into the colours, face by face, so every facet reads
 const KEY = new THREE.Vector3(-0.55, 0.25, -0.8).normalize(), FILL = new THREE.Vector3(0.7, 0.4, 0.3).normalize();
-function colored(geo, fn) {
+function colored(geo, fn, bake = true) {
   geo = geo.index ? geo.toNonIndexed() : geo;
   const p = geo.attributes.position, col = [], c = new THREE.Color();
   const a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(), n = new THREE.Vector3();
@@ -22,7 +23,7 @@ function colored(geo, fn) {
       n.subVectors(d, b).cross(a.clone().sub(b)).normalize();
     }
     fn(c, p.getX(i), p.getY(i), p.getZ(i), i);
-    const k = 0.42 + 0.62 * Math.max(0, n.dot(KEY)) + 0.22 * Math.max(0, n.dot(FILL));
+    const k = bake ? 0.42 + 0.62 * Math.max(0, n.dot(KEY)) + 0.22 * Math.max(0, n.dot(FILL)) : 1;
     col.push(c.r * k, c.g * k, c.b * k);
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -100,10 +101,17 @@ function loadModel() {
       const waves = o.name.includes('waves') || o.parent?.name?.includes('waves');
       parts.push(colored(g, (c, x, y) => {
         if (waves) c.set('#4f6a8f').lerp(new THREE.Color('#8aa6c8'), THREE.MathUtils.clamp(y / 0.3, 0, 1));
-        else c.set('#9c7468').lerp(new THREE.Color('#e8c49a'), THREE.MathUtils.clamp((y - 0.4) / 3.2, 0, 1));   // floodlit stone, warm, not blown out
-      }));
+        else c.set('#b9ae9f').lerp(new THREE.Color('#e4ddd0'), THREE.MathUtils.clamp((y - 0.4) / 3.2, 0, 1));   // pale cement-fondue stone; the floodlights do the shading
+      }, false));
     });
-    ok(new THREE.Mesh(mergeGeometries(parts), new THREE.MeshBasicMaterial({ vertexColors: true })));
+    // one smooth statue: shared vertices, normals creased only at real edges, lit per pixel by its floodlights
+    let geo = mergeGeometries(parts);
+    try { geo = toCreasedNormals(mergeVertices(geo, 1e-3), Math.PI * 0.42); } catch (e) { geo.computeVertexNormals(); }
+    const mat = floodlit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0, emissive: '#0c0a0a', envMapIntensity: 0.5 }),
+      // in statue space: lamps on the plinth in front and to the sides, and the bay's glow behind
+      [[0, 0.3, -2.6, 1.15, 0.95, 0.75, 3.2], [-2.2, 0.3, -0.6, 0.9, 0.8, 0.65, 2.8], [2.2, 0.3, -0.6, 0.9, 0.8, 0.65, 2.8], [0, 4, 3, 0.18, 0.22, 0.35, 6]]);
+    mat.userData.statueSpace = true;
+    ok(new THREE.Mesh(geo, mat));
   }, undefined, fail));
 }
 
@@ -138,6 +146,9 @@ export function makeMerlionPark({ WS = 2.6 } = {}) {
   // the detailed sculpted Merlion (simplified from a 260k-triangle model to about 15k), swapped in once loaded
   loadModel().then(model => {
     m.remove(simple); m.add(model);
+    // its floodlights were set in statue space: carry them to where the statue stands
+    m.updateMatrixWorld(true);
+    if (model.material.userData.statueSpace) { model.material.userData.lampP.forEach(v => v.applyMatrix4(model.matrixWorld)); model.material.userData.statueSpace = false; }
     m.remove(j); j = jet(new THREE.Vector3(0, 0.878 * MERLION_H + 0.02, -0.238 * MERLION_H - 0.05)); m.add(j);
   }).catch(e => console.warn('merlion model', e));
   const splash = new THREE.Mesh(new THREE.CircleGeometry(0.7, 10), new THREE.MeshBasicMaterial({ color: '#8aa6c8', transparent: true, opacity: 0.5 }));
@@ -151,26 +162,31 @@ export function makeMerlionPark({ WS = 2.6 } = {}) {
   const fl = new THREE.Points(lights, new THREE.PointsMaterial({ color: '#fff3dc', size: 0.25 })); m.add(fl);
 
   // the park: pale granite paving in a tile pattern, steps down to the water, a balustrade along the edge
-  const pg = new THREE.PlaneGeometry(14, 12, 42, 36).toNonIndexed(); pg.rotateX(-Math.PI / 2); pg.translate(0, 0, 3.5);
-  { const p = pg.attributes.position, col = [], c = new THREE.Color();
-    for (let i = 0; i < p.count; i += 3) {
-      const cx = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3, cz = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3;
-      const tile = (Math.floor(cx * 3) + Math.floor(cz * 3)) & 1, fade = Math.max(0, 1 - Math.hypot(cx, cz - 1) / 6);
-      c.set(tile ? '#4a3a4e' : '#3f3558').lerp(new THREE.Color('#9c7468'), fade * 0.6);
-      for (let k = 0; k < 3; k++) col.push(c.r, c.g, c.b);
-    }
-    pg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); }
-  const paving = new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ vertexColors: true }));
+  // the park: pale granite slabs, warm under the floodlights round the statue, darker towards the edges
+  const pc = document.createElement('canvas'); pc.width = pc.height = 1024;
+  { const x = pc.getContext('2d');
+    // pale granite: one surface with a fine speckle, not tiles
+    x.fillStyle = 'rgb(78,74,76)'; x.fillRect(0, 0, 1024, 1024);
+    for (let i = 0; i < 60000; i++) { const v = 60 + Math.random() * 40 | 0; x.fillStyle = `rgba(${v},${v - 3},${v},0.5)`; x.fillRect(Math.random() * 1024, Math.random() * 1024, 2, 2); }
+    const gr = x.createRadialGradient(512, 290, 20, 512, 290, 640);
+    gr.addColorStop(0, 'rgba(255,190,120,0.55)'); gr.addColorStop(0.35, 'rgba(255,170,110,0.18)'); gr.addColorStop(1, 'rgba(0,0,10,0.55)');
+    x.fillStyle = gr; x.fillRect(0, 0, 1024, 1024); }
+  const ptex = new THREE.CanvasTexture(pc); ptex.colorSpace = THREE.SRGBColorSpace; ptex.anisotropy = 4;
+  const pg = new THREE.PlaneGeometry(14, 12); pg.rotateX(-Math.PI / 2); pg.translate(0, 0, 3.5);
+  const paving = new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ map: ptex, color: '#c9c0c4' }));
   paving.position.set(MERLION.x, LAND_Y + 0.03, MERLION.z); paving.rotation.y = MERLION.rot; root.add(paving);
   const steps = [];
   for (let i = 0; i < 4; i++) { const s = new THREE.BoxGeometry(12 - i * 0.6, 0.2, 0.5); s.translate(0, LAND_Y - 0.2 * i - 0.1, -2.7 - i * 0.5); steps.push(s); }
   const st = new THREE.Mesh(mergeGeometries(steps), new THREE.MeshLambertMaterial({ color: '#9c7468', emissive: '#3f3558' }));
   st.position.set(MERLION.x, 0, MERLION.z); st.rotation.y = MERLION.rot; root.add(st);
-  const bal = [];
-  for (const sx of [-1, 1]) for (let k = 0; k <= 16; k++) { const z = -2.4 + k * 0.6, x = sx * 6.9; bal.push(x, LAND_Y, z, x, LAND_Y + 0.55, z); }
-  for (const sx of [-1, 1]) bal.push(sx * 6.9, LAND_Y + 0.55, -2.4, sx * 6.9, LAND_Y + 0.55, 7.2);
-  const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(bal, 3));
-  const balL = new THREE.LineSegments(bg, new THREE.LineBasicMaterial({ color: '#e8b07a' })); balL.position.set(MERLION.x, 0, MERLION.z); balL.rotation.y = MERLION.rot; root.add(balL);
+  // the balustrade along the park's sides: granite posts with a rounded handrail, as at the real park
+  const posts = [], rails = [];
+  for (const sx of [-1, 1]) {
+    for (let k = 0; k <= 16; k++) { const z = -2.4 + k * 0.6, b = new THREE.BoxGeometry(0.09, 0.5, 0.09); b.translate(sx * 6.9, LAND_Y + 0.25, z); posts.push(b); }
+    const r = new THREE.CylinderGeometry(0.045, 0.045, 9.7, 10); r.rotateX(Math.PI / 2); r.translate(sx * 6.9, LAND_Y + 0.53, 2.4); rails.push(r);
+  }
+  const balM = new THREE.Mesh(mergeGeometries([...posts, ...rails].map(q => q.toNonIndexed())), new THREE.MeshStandardMaterial({ color: '#c9c1b4', roughness: 0.7, metalness: 0.05 }));
+  balM.position.set(MERLION.x, 0, MERLION.z); balM.rotation.y = MERLION.rot; root.add(balM);
 
   // (The Fullerton, One Fullerton and Clifford Pier now come from the real map, floodlit gold: see osmcity.js)
 

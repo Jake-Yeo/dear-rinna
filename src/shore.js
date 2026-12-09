@@ -80,7 +80,9 @@ export function createShore(scene) {
         vec2 p = vW.xz*0.02 + vec2(time*0.012, time*0.004);
         float m = n(p) * 0.6 + n(p*2.3 - time*0.01) * 0.4;
         float edge = smoothstep(0., 0.25, vUv.y) * smoothstep(1., 0.6, vUv.y) * smoothstep(0., 0.15, vUv.x) * smoothstep(1., 0.85, vUv.x);
-        gl_FragColor = vec4(vec3(0.42,0.36,0.33), smoothstep(0.35, 0.85, m) * edge * 0.16);
+        // a haze seen across the distance, never a sheet under your feet
+        float far = smoothstep(18., 90., length(vW - cameraPosition));
+        gl_FragColor = vec4(vec3(0.2,0.18,0.17), smoothstep(0.35, 0.85, m) * edge * 0.12 * far);
       }`,
   }));
   mist.rotation.x = -Math.PI / 2; mist.position.set(0, 1.2, 40);

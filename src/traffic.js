@@ -94,7 +94,7 @@ export function createTraffic(scene) {
       }`,
     fragmentShader: /* glsl */`
       varying vec3 vCol;
-      void main() { gl_FragColor = vec4(vCol, 1.); }`,
+      void main() { vec2 d = gl_PointCoord - 0.5; float r = dot(d, d); if (r > 0.25) discard; gl_FragColor = vec4(vCol * (1. - r * 2.6), 1.); }`,
   });
   const points = new THREE.Points(geo, mat); points.frustumCulled = false; points.renderOrder = 2;
   root.add(points);

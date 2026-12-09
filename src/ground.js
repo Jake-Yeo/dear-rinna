@@ -15,9 +15,9 @@ function paint() {
   const poly = (pts, close = true) => { g.beginPath(); pts.forEach(([x, z], i) => { const [u, v] = P(x, z); i ? g.lineTo(u, v) : g.moveTo(u, v); }); if (close) g.closePath(); };
 
   // paving everywhere to start with: grey granite, a little warm
-  g.fillStyle = '#26262c'; g.fillRect(0, 0, N, N);
+  g.fillStyle = '#121216'; g.fillRect(0, 0, N, N);
   // parks and lawns (from the map, when it has them), else grass round the trees
-  const lawn = '#1b2a1f';
+  const lawn = '#0c140e';
   for (const [kind, ...rings] of MAP.parks || []) {
     g.fillStyle = kind === 1 ? '#203325' : kind === 2 ? '#1e2b2e' : kind === 3 ? '#232c22' : lawn;
     g.beginPath();
@@ -28,10 +28,13 @@ function paint() {
   for (let i = 0; i < MAP.trees.length; i += 2) { const [u, v] = P(MAP.trees[i], MAP.trees[i + 1]); g.beginPath(); g.arc(u, v, px(2.6), 0, Math.PI * 2); g.fill(); }
   // pavements round the buildings: a lighter band along every wall
   g.lineJoin = 'round';
-  g.strokeStyle = '#34333a'; g.lineWidth = px(2.2);
+  g.strokeStyle = '#1c1b20'; g.lineWidth = px(2.2);
   for (const b of MAP.b) { poly(pairs(b[4])); g.stroke(); }
-  g.fillStyle = '#1c1c21';
+  // contact shadows: the ground darkens softly where it meets every building (light can't reach into the corner)
+  g.save(); g.shadowColor = 'rgba(0,0,0,0.85)'; g.shadowBlur = px(2.4);
+  g.fillStyle = '#0a0a0c';
   for (const b of MAP.b) { poly(pairs(b[4])); g.fill(); }
+  g.restore();
   // footpaths, promenades and plazas (from the map, when it has them)
   for (const [kind, w, flat] of MAP.paths || []) {
     g.strokeStyle = kind === 1 ? '#3a3636' : '#302f35'; g.lineWidth = px(w); g.lineCap = 'round';
@@ -43,8 +46,8 @@ function paint() {
     return { cls, w: Math.max(1.1, lanes * 0.62) * (one ? 1 : 1) + (cls === 0 ? 0.4 : 0), pts, one, lanes, high: flat[1] > 1.2 };
   }).filter(r => !r.high);
   g.lineCap = 'round';
-  g.strokeStyle = '#3a3a40'; for (const r of roads) { g.lineWidth = px(r.w + 0.5); poly(r.pts, false); g.stroke(); }
-  g.strokeStyle = '#141519'; for (const r of roads) { g.lineWidth = px(r.w); poly(r.pts, false); g.stroke(); }
+  g.strokeStyle = '#1e1e22'; for (const r of roads) { g.lineWidth = px(r.w + 0.5); poly(r.pts, false); g.stroke(); }
+  g.strokeStyle = '#0b0b0d'; for (const r of roads) { g.lineWidth = px(r.w); poly(r.pts, false); g.stroke(); }
   g.lineCap = 'butt';
   g.strokeStyle = 'rgba(205,200,190,0.55)'; g.lineWidth = Math.max(1, px(0.12)); g.setLineDash([px(1.1), px(1.6)]);
   for (const r of roads) if (r.lanes > 1 && r.cls < 3) { poly(r.pts, false); g.stroke(); }
@@ -82,29 +85,51 @@ function paint() {
   for (let i = 0; i < MAP.streets.length; i += 2) glow(MAP.streets[i], MAP.streets[i + 1], 3.2, '255,196,130', 0.2);
   for (let i = 0; i < MAP.lamps.length; i += 2) glow(MAP.lamps[i], MAP.lamps[i + 1], 2.4, '255,214,160', 0.26);
   g.globalCompositeOperation = 'source-over';
+  // the light alone (for washing building walls from the street), at a quarter of the size
+  const lc = document.createElement('canvas'); lc.width = lc.height = N / 4;
+  const lx = lc.getContext('2d'); lx.fillStyle = '#000'; lx.fillRect(0, 0, N / 4, N / 4);
+  lx.filter = 'brightness(1.8) contrast(1.6)'; lx.drawImage(c, 0, 0, N / 4, N / 4); lx.filter = 'none';
+  LIGHT = new THREE.CanvasTexture(lc); LIGHT.flipY = false; LIGHT.colorSpace = THREE.SRGBColorSpace;
+  // how built-up each spot is: footprints, blurred, so narrow streets between big blocks read as enclosed
+  const dc = document.createElement('canvas'); dc.width = dc.height = N / 8;
+  const dx = dc.getContext('2d'); dx.fillStyle = '#000'; dx.fillRect(0, 0, N / 8, N / 8);
+  dx.filter = 'blur(3px)'; dx.fillStyle = '#fff';
+  for (const b of MAP.b) { dx.beginPath(); pairs(b[4]).forEach(([x, z], i) => { const u = P(x, z)[0] / 8, v = P(x, z)[1] / 8; i ? dx.lineTo(u, v) : dx.moveTo(u, v); }); dx.closePath(); dx.fill(); }
+  DENSITY = new THREE.CanvasTexture(dc); DENSITY.flipY = false;
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.flipY = false;
-  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
   return t;
 }
 
 export function groundMaterial() {
-  return new THREE.ShaderMaterial({
-    fog: true,
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: null }, region: { value: new THREE.Vector3(X0, Z0, SPAN) } }]),
+  const m = new THREE.ShaderMaterial({
+    fog: true, lights: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, THREE.UniformsLib.lights, { map: { value: null }, region: { value: new THREE.Vector3(X0, Z0, SPAN) } }]),
     vertexShader: /* glsl */`
+      #include <common>
+      #include <shadowmap_pars_vertex>
       #include <fog_pars_vertex>
       varying vec3 vW;
       void main() {
-        vW = (modelMatrix * vec4(position, 1.)).xyz;
-        vec4 mvPosition = viewMatrix * vec4(vW, 1.);
+        vec3 transformedNormal = normalMatrix * vec3(0., 1., 0.);
+        vec4 worldPosition = modelMatrix * vec4(position, 1.);
+        vW = worldPosition.xyz;
+        vec4 mvPosition = viewMatrix * worldPosition;
         gl_Position = projectionMatrix * mvPosition;
+        #include <shadowmap_vertex>
         #include <fog_vertex>
       }`,
     fragmentShader: /* glsl */`
+      #include <common>
+      #include <packing>
+      #include <fog_pars_fragment>
+      #include <bsdfs>
+      #include <lights_pars_begin>
+      #include <shadowmap_pars_fragment>
+      #include <shadowmask_pars_fragment>
       uniform sampler2D map; uniform vec3 region;
       varying vec3 vW;
-      #include <fog_pars_fragment>
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
       void main() {
         vec2 uv = (vW.xz - region.xy) / region.z;
@@ -115,17 +140,25 @@ export function groundMaterial() {
         vec3 far = vec3(0.016, 0.016, 0.02) + vec3(0.22, 0.12, 0.05) * lamp * lamp;
         float inside = smoothstep(0., 0.03, min(min(uv.x, uv.y), min(1. - uv.x, 1. - uv.y)));
         vec3 col = mix(far, painted, inside);
-        // paving slabs, close up
-        vec2 q = fract(vW.xz / 0.6);
-        float joint = 1. - 0.12 * (step(q.x, 0.06) + step(q.y, 0.06));
+        // the moon's shadows: buildings and trees darken the ground behind them (the lamp pools still glow)
+        float lum = dot(col, vec3(0.3, 0.55, 0.15));
+        float sh = getShadowMask();
+        col *= mix(mix(0.5, 1.0, sh), 1.0, smoothstep(0.08, 0.3, lum));
+        col += vec3(0.008, 0.01, 0.016) * sh;   // open ground catches a little cool moonlight; shade is where it doesn't
+        // close up, the paving's grain and wear (no grid: a grid of joints reads as a checkerboard)
         float d = length(cameraPosition - vW);
-        col *= mix(joint, 1., smoothstep(10., 40., d));
+        float grain = 0.88 + 0.24 * fract(sin(dot(floor(vW.xz * 6.), vec2(127.1, 311.7))) * 43758.5453);
+        col *= mix(grain, 1., smoothstep(8., 30., d));
         gl_FragColor = vec4(col, 1.);
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
   });
+  m.userData.shadows = true;
+  return m;
 }
 
-let painted = null;
+let painted = null, LIGHT = null, DENSITY = null;
 export function groundTexture() { return painted || (painted = paint()); }
+// for the facades: the street light and the built-up map, and where they sit in the world (x0, z0, span)
+export function cityMaps() { groundTexture(); return { light: LIGHT, density: DENSITY, region: new THREE.Vector3(X0, Z0, SPAN) }; }

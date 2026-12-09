@@ -295,6 +295,7 @@ if len(sys.argv) > 3:
         return out_
     LAND_Y_ = 0.75
     seen = set()
+    ways = []   # every road and footbridge, with a height at each point; joined up afterwards
     for e in rel_:
         t = e.get('tags', {}); hw = t.get('highway')
         if e.get('type') != 'way' or 'geometry' not in e or e['id'] in seen: continue
@@ -310,7 +311,7 @@ if len(sys.argv) > 3:
         ls = ls.intersection(VIEW)
         if ls.geom_type != 'LineString' or ls.length < 1: continue
         is_br = t.get('bridge') not in (None, 'no')
-        over = ls.intersection(water).length if is_br else 0
+        over = ls.intersection(water).length
         name = t.get('name', '') + ' ' + t.get('bridge:name', '')
         if hw in CAR:
             cls = CAR[hw]
@@ -318,15 +319,46 @@ if len(sys.argv) > 3:
             except ValueError: lanes = 2 if cls < 2 else 1
             one = 1 if t.get('oneway') in ('yes', '1', '-1') or hw in ('motorway', 'motorway_link') else 0
             if t.get('oneway') == '-1': ls = LineString(list(ls.coords)[::-1])
-            peak = (4.6 if 'Benjamin Sheares Bridge' in name and hw == 'motorway' else 1.6 if over > 20 else 0.9) if over > 2 else 0
-            g = ls.simplify(0.25) if not peak else ls.segmentize(2.0)
-            line = lift(g, peak, 14 if peak > 3 else 5) if peak else [v for x, z in g.coords for v in (round(x, 1), LAND_Y_ + 0.12, round(z, 1))]
-            traffic.append([cls, lanes, one, line])
-            if peak: bridges.append([0, round(lanes * (0.62 if one else 0.4) + 0.3, 2), line])
-        elif hw in WALK and over > 3 and ls.distance(Point(-10, 120)) < 230:
+            # a bridge, or a stretch of road the map forgot to tag as one that still crosses water
+            span = (is_br and over > 0.3) or over > 1.2
+            peak = (4.6 if 'Benjamin Sheares Bridge' in name and hw == 'motorway' else 1.6 if over > 20 else 0.9) if span else 0
+            g = ls.segmentize(2.0) if span else ls.simplify(0.25)
+            ways.append(dict(car=True, cls=cls, lanes=lanes, one=one, line=g, peak=peak, deck=span, w=round(lanes * (0.62 if one else 0.4) + 0.3, 2)))
+        elif hw in WALK and is_br and ls.distance(Point(-10, 120)) < 230 and ls.length > 4 and (over > 3 or any(n in name for n in ('Helix', 'Jubilee', 'Esplanade', 'Cavenagh', 'Anderson'))):
             helix = 'The Helix' in name
-            g = ls.segmentize(1.5)
-            bridges.append([2 if helix else 1, 1.15 if helix else 0.75 if 'Jubilee' in name else 0.6, lift(g, 1.2 if helix else 0.8, 4)])
+            ways.append(dict(car=False, kind=2 if helix else 1, line=ls.segmentize(1.5), peak=1.2 if helix else 0.8, deck=True, w=1.15 if helix else 0.75 if 'Jubilee' in name else 0.6))
+    # heights along each way: up off the bank, level over the water
+    for wy in ways:
+        ys = []
+        for x, z in wy['line'].coords:
+            q = Point(x, z); d = q.distance(wb) if water.contains(q) else 0.0
+            u = min(1.0, d / (14 if wy['peak'] > 3 else 5)); u = u * u * (3 - 2 * u)
+            ys.append(LAND_Y_ + 0.12 + wy['peak'] * u)
+        wy['y'] = ys
+    # where ways meet, they meet at one height (the higher), easing each into it over its last stretch
+    key = lambda x, z: (round(x * 2) / 2, round(z * 2) / 2)
+    for _ in range(3):
+        top = {}
+        for wy in ways:
+            c = list(wy['line'].coords)
+            for i in (0, -1):
+                k = key(*c[i]); top[k] = max(top.get(k, 0), wy['y'][i])
+        for wy in ways:
+            c = list(wy['line'].coords)
+            cum = [0.0]
+            for i in range(1, len(c)): cum.append(cum[-1] + math.dist(c[i - 1], c[i]))
+            L = cum[-1] or 1
+            d0 = top[key(*c[0])] - wy['y'][0]; d1 = top[key(*c[-1])] - wy['y'][-1]
+            reach = min(14.0, L)
+            wy['y'] = [y + d0 * max(0.0, 1 - s_ / reach) + d1 * max(0.0, 1 - (L - s_) / reach) for y, s_ in zip(wy['y'], cum)]
+    for wy in ways:
+        flat = [v for (x, z), y in zip(wy['line'].coords, wy['y']) for v in (round(x, 1), round(y, 2), round(z, 1))]
+        raised = max(wy['y']) > LAND_Y_ + 0.35
+        if wy['car']:
+            traffic.append([wy['cls'], wy['lanes'], wy['one'], flat])
+            if wy['deck'] or raised: bridges.append([0, wy['w'], flat])
+        else:
+            bridges.append([wy['kind'], wy['w'], flat])
     print('traffic roads', len(traffic), 'points', sum(len(r[3]) // 3 for r in traffic), 'bridges', len(bridges))
 
 # ---------- the wider city, the coast and the sea (optional far export) ----------

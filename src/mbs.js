@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { facadeMaterial } from './facade.js';
-import { palms } from './flora.js';
+import { palms, rainTrees } from './flora.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 
 let S = 5150;
@@ -98,7 +98,9 @@ function shell(x0, x1, z0, z1, y0, rise) {
     const arch = Math.pow(Math.sin(Math.PI * u), 0.6);
     return [x0 + (x1 - x0) * u, y0 + rise * arch * (0.55 + 0.45 * (1 - v)) + 0.4 * (1 - v), z0 + (z1 - z0) * v];
   };
-  const ribA = C('#5d3a80'), ribB = C('#3f2a5c'), edge = C('#c45cd6');
+  // pale grey steel and glass in long ribs, as by night in normal photos (the purple is only for light shows),
+  // with a line of white light along the water edge
+  const ribA = C('#3a3d44'), ribB = C('#2c2f36'), edge = C('#d8dde6');
   for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) {
     const c = k === nz - 1 ? edge : i % 2 ? ribA : ribB;
     const q = [P(i, k), P(i + 1, k), P(i + 1, k + 1), P(i, k + 1)];
@@ -206,17 +208,12 @@ export function makeMBS({ WS = 2.6 } = {}) {
         vec4 uv = vUv; uv.xy += rip * 0.006 * uv.w;
         vec3 refl = texture2DProj(tDiffuse, uv).rgb;
         vec3 V = normalize(cameraPosition - vW);
-        float fres = 0.06 + 0.6*pow(1. - clamp(V.y, 0., 1.), 5.);
-        // the floor: pale blue mosaic, brightest by the lights set in the walls, wobbling with the ripples
-        vec2 t = (vW.xz + rip * 0.05) / 0.13;
-        vec2 tf = fract(t);
-        float grout = step(0.9, max(tf.x, tf.y));
+        float fres = 0.12 + 0.88*pow(1. - clamp(V.y, 0., 1.), 4.);
+        // like the real pool at night: dark, still water mirroring the skyline, a soft blue glow from the lights
+        // set in its walls, brightest near them; no tiles to be seen through the dark
         float wall = min(abs(vW.z - uWestEdge) , abs(vW.z - (uWestEdge - ${POOL_W.toFixed(2)})));
-        float lamp = 0.55 + 0.9 * exp(-wall * 2.2) * (0.6 + 0.4 * cos(vW.x * 2.4));
-        vec3 tile = mix(vec3(0.03, 0.2, 0.3), vec3(0.06, 0.3, 0.42), h(floor(t)));
-        vec3 under = tile * (1. - 0.35 * grout) * lamp;
-        float caust = smoothstep(0.1, 0.0, abs(n(vW.xz * 7. + time * 0.4) - n(vW.xz * 9. - time * 0.3)));
-        under += vec3(0.03, 0.07, 0.08) * caust;
+        float lamp = 0.35 + 1.1 * exp(-wall * 2.4) * (0.7 + 0.3 * cos(vW.x * 2.4));
+        vec3 under = vec3(0.002, 0.018, 0.032) * lamp * (0.9 + 0.2 * n(vW.xz * 0.8 + time * 0.05));
         vec3 c = mix(under, refl, fres);
         gl_FragColor = vec4(c, 1.);
         #include <tonemapping_fragment>
@@ -286,9 +283,8 @@ export function makeMBS({ WS = 2.6 } = {}) {
   }
 
   // gardens on the east side: trees in planters, uplit, either side of a jogging path
-  const tree = new THREE.IcosahedronGeometry(0.5, 1);
   const N_TREES = 120;
-  const trees = new THREE.InstancedMesh(tree, new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#0c1a12', flatShading: true }), N_TREES);
+  const treeList = [];
   const up = [], path = [];
   let n = 0, guard = 0;
   while (n < N_TREES && guard++ < 5000) {
@@ -297,15 +293,11 @@ export function makeMBS({ WS = 2.6 } = {}) {
     if (x < XN + 1 && x > X0 + 1) continue;                                  // the observation deck stays open
     if (Math.abs(z - (ZC - 1.4)) < 0.45) continue;                            // the path
     if (TOWER_X.some(tx => Math.abs(x - tx) < 2.8 && z < ZC - 0.6)) continue;  // the restaurants
-    const s = R(0.6, 1.15);
-    m4.compose(p3.set(x, TOP + 0.45 * s + 0.1, z), q.setFromAxisAngle(Y, R(0, 6)), sc.set(s, s * R(0.8, 1.1), s));
-    trees.setMatrixAt(n, m4);
-    trees.setColorAt(n, cc.setHSL(R(0.27, 0.36), R(0.35, 0.55), R(0.1, 0.17)));
+    treeList.push([x, TOP + 0.05, z, R(0.22, 0.32), R(0, 6.3)]);
     if (rnd() < 0.5) up.push(x, TOP + 0.12, z);
     n++;
   }
-  trees.count = n;
-  g.add(trees);
+  g.add(rainTrees(treeList));
   for (let x = XN + 1; x < X1 - 2; x += 0.7) path.push(x, TOP + 0.02, ZC - 1.4 + Math.sin(x * 0.25) * 0.25);
   const ug = new THREE.BufferGeometry(); ug.setAttribute('position', new THREE.Float32BufferAttribute(up, 3));
   g.add(new THREE.Points(ug, new THREE.PointsMaterial({ color: '#ffd9a0', size: 0.14 })));
@@ -382,7 +374,7 @@ export function makeMBS({ WS = 2.6 } = {}) {
   const body = new THREE.BoxGeometry(93, 2.4, SZ1 - SZ0); body.translate(13.5, 0.75 + 1.2, (SZ0 + SZ1) / 2);
   body.setAttribute('bseed', new THREE.Float32BufferAttribute(new Float32Array(body.attributes.position.count).fill(55), 1));
   g.add(new THREE.Mesh(body, mall));
-  g.add(new THREE.Mesh(mergeGeometries(SH.map(([a, b], i) => shell(a + 0.3, b - 0.3, SZ0, SZ1 + 0.2, 3.1, i === 3 ? 3.2 : 2.5))), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+  g.add(new THREE.Mesh(mergeGeometries(SH.map(([a, b], i) => shell(a + 0.3, b - 0.3, SZ0, SZ1 + 0.2, 3.1, i === 3 ? 3.2 : 2.5))), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.35, metalness: 0.6, envMapIntensity: 0.8 })));
   // tensile masts along the roof edge
   const masts = [];
   for (let x = -32; x < 60; x += 2.3) masts.push(x, 2.9, SZ1 + 0.6, x, 5.6 + (rnd() < 0.5 ? 0.8 : 0), SZ1 + 0.6);
