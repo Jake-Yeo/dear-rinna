@@ -198,7 +198,11 @@ function activeChapter() {
 let started = false, startT = 0;
 const openButton = $('openBtn');
 document.body.classList.add('locked');
+// iPhones mute web audio with the ring/silent switch; ask for "playback" so her music plays like a video would
+// (she can still turn it off with the sound button)
+function playbackSession() { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {} }
 openButton.addEventListener('click', () => {
+  playbackSession();
   try { audio.start(); } catch (e) { console.warn('audio', e); }
   updateSoundBtn();
   start();
@@ -213,7 +217,11 @@ function start() {
 }
 // sound on/off, remembered on her phone
 function updateSoundBtn() { const b = $('soundBtn'); b.classList.toggle('off', audio.muted); b.setAttribute('aria-label', audio.muted ? 'Turn sound on' : 'Turn sound off'); }
-$('soundBtn').addEventListener('click', () => { if (!audio.started) audio.start(); else audio.toggle(); updateSoundBtn(); });
+$('soundBtn').addEventListener('click', () => { playbackSession(); if (!audio.started) audio.start(); else audio.toggle(); updateSoundBtn(); });
+// Phones pause sound when she switches away (or a call comes in), and only let it start again from a tap.
+// So any tap or touch brings it back.
+const wakeAudio = () => { if (audio.started) audio.resume(); };
+for (const t of ['touchend', 'pointerup', 'click', 'keydown']) addEventListener(t, wakeAudio, { capture: true, passive: true });
 $('replayBtn').addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
 
 // ---------- taps on the bay (the story layer sits on top, so we raycast from its clicks) ----------
@@ -595,6 +603,9 @@ function syncAnimation() {
 }
 document.addEventListener('visibilitychange', () => { syncAnimation(); if (document.hidden) audio.suspend(); else audio.resume(); });
 addEventListener('pagehide', () => { pageActive = false; syncAnimation(); audio.suspend(); });
+// Coming back to the page from the browser's history (or reopening the link in the same tab) brings back the
+// old, already-opened page with its sound stopped. Start fresh instead, from the "Dear Rinna" screen.
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 addEventListener('pageshow', () => { pageActive = true; syncAnimation(); audio.resume(); });
 canvas.addEventListener('webglcontextlost', event => {
   event.preventDefault();
