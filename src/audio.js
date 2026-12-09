@@ -194,6 +194,8 @@ export function createAudio() {
       if (ctx.currentTime > nextHorn) { horn(); nextHorn = ctx.currentTime + 50 + Math.random() * 70; }
     },
     suspend() { ctx?.suspend(); },
-    resume() { if (started) ctx?.resume(); },
+    resume() { return started && ctx ? ctx.resume() : Promise.resolve(); },
+    // false when the phone has paused the sound and won't restart it without a tap
+    get running() { return !ctx || ctx.state === 'running'; },
   };
 }

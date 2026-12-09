@@ -220,7 +220,18 @@ function updateSoundBtn() { const b = $('soundBtn'); b.classList.toggle('off', a
 $('soundBtn').addEventListener('click', () => { playbackSession(); if (!audio.started) audio.start(); else audio.toggle(); updateSoundBtn(); });
 // Phones pause sound when she switches away (or a call comes in), and only let it start again from a tap.
 // So any tap or touch brings it back.
-const wakeAudio = () => { if (audio.started) audio.resume(); };
+const wakeAudio = () => { if (audio.started) Promise.resolve(audio.resume()).catch(() => {}); };
+// Phones (iPhones especially) won't let the music start again when she comes back to the page until she
+// taps; scrolling doesn't count. If it's stuck like that, show a small "Tap for music" note by the sound button.
+const soundTap = $('soundTap');
+let stuckFor = 0;
+function checkSound(dt) {
+  const stuck = started && audio.started && !audio.muted && !document.hidden && !audio.running;
+  stuckFor = stuck ? stuckFor + dt : 0;
+  const show = stuckFor > 0.8;
+  if (soundTap.hidden === show) soundTap.hidden = !show;
+}
+soundTap.addEventListener('click', () => { wakeAudio(); soundTap.hidden = true; stuckFor = 0; });
 for (const t of ['touchend', 'pointerup', 'click', 'keydown']) addEventListener(t, wakeAudio, { capture: true, passive: true });
 $('replayBtn').addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
 
@@ -578,6 +589,7 @@ function frame() {
   if (dark !== lastDark) { cutEl.style.opacity = dark.toFixed(3); lastDark = dark; }
   camera.position.copy(pos); camera.lookAt(look);
 
+  checkSound(dt);
   bay.update(t, dt);
   fw.update(dt, renderer.getPixelRatio());
   lanterns.update(t, dt, camera, renderer);
