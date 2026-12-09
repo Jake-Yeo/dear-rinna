@@ -67,6 +67,45 @@ function supertree(H, R, mats) {
   const rAt = y => { for (let i = 1; i < prof.length; i++) if (y <= prof[i].y) { const a = prof[i - 1], b = prof[i]; return a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y); } return ri; };
   const steel = [], web = [];
   const tube = (pts, r, seg = 24) => steel.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), seg, r, 5, false));
+  // Bromeliad rosettes break through the trellis at staggered heights. Each leaf
+  // has a raised midrib and a drooping point that catches the low spotlights.
+  const leaves = [], foliage = [], shade = new THREE.Color();
+  let seed = Math.round(H * 2753);
+  const random = () => ((seed = seed * 16807 % 2147483647) / 2147483647);
+  function rosette(x,y,z,spread,rotation) {
+    for (let j=0;j<7;j++) {
+      const a=rotation+j*2.39996, len=spread*(.67+.45*random()), w=len*.16;
+      const dx=Math.cos(a),dz=Math.sin(a);
+      const root=[x,y,z],mid=[x+dx*len*.48,y+len*.63,z+dz*len*.48];
+      const l=[mid[0]-dz*w,mid[1]-w,mid[2]+dx*w],r=[mid[0]+dz*w,mid[1]-w,mid[2]-dx*w];
+      const tip=[x+dx*len,y+len*(.19+.27*random()),z+dz*len];
+      shade.setHSL(.22+random()*.12,.27+random()*.24,.22+random()*.15);
+      for (const pt of [root,l,mid,root,mid,r,mid,l,tip,mid,tip,r]) {
+        leaves.push(...pt);
+        const brightness=pt===root?.52:pt===mid?1.18:.92;
+        foliage.push(shade.r*brightness,shade.g*brightness,shade.b*brightness);
+      }
+    }
+  }
+  for(let i=0;i<115;i++){
+    const y=.06+random()*y0*.92, angle=i*2.39996+Math.sin(y*1.6)*.5;
+    const rad=rAt(y)+.045;
+    rosette(Math.cos(angle)*rad,y,Math.sin(angle)*rad,.095+random()*.11,angle);
+  }
+  const bedRadius=1.20+H*.037;
+  for(let i=0;i<68;i++){
+    const a=i*2.39996,r=Math.sqrt(random())*bedRadius*.9;
+    rosette(Math.cos(a)*r,.10,Math.sin(a)*r,.22+random()*.20,a);
+  }
+  const leafGeo=new THREE.BufferGeometry();
+  leafGeo.setAttribute('position',new THREE.Float32BufferAttribute(leaves,3));
+  leafGeo.setAttribute('color',new THREE.Float32BufferAttribute(foliage,3));leafGeo.computeVertexNormals();
+  g.add(new THREE.Mesh(leafGeo,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,emissive:'#152319'})));
+  const bed = new THREE.CylinderGeometry(bedRadius,bedRadius+.025,.11,48);
+  bed.translate(0,.055,0);
+  g.add(new THREE.Mesh(bed,new THREE.MeshStandardMaterial({color:'#4c4538',roughness:.86,emissive:'#27231b'})));
+  const stone = new THREE.TorusGeometry(bedRadius,.052,6,64).rotateX(Math.PI/2).translate(0,.1,0);
+  g.add(new THREE.Mesh(stone,new THREE.MeshStandardMaterial({color:'#a49a8a',roughness:.69,emissive:'#463d39'})));
   // the trunk's frame: members spiralling up both ways (they cross in diamonds), and a ring every so often
   const NM = 12, turn = 0.55, rm = 0.022 + H * 0.0018;
   for (const dir of [1, -1]) for (let i = 0; i < NM; i++) {
@@ -209,7 +248,7 @@ export function createGrove(scene) {
       // a slow light show: each canopy drifting between magenta, violet and blue, out of step with its neighbours
       for (const { mats, phase } of all) {
         const h = (0.83 + 0.09 * Math.sin(t * 0.11 + phase) + 1) % 1, l = 0.6 + 0.08 * Math.sin(t * 0.5 + phase * 2);
-        mats.rib.color.setHSL(h, 0.75, l * 0.72);
+        mats.rib.color.setHSL(h, 0.61, l * 0.63);
         mats.steel.emissive.setHSL(h, 0.8, 0.5);
         mats.lights.color.setHSL(h, 0.9, 0.62);
         mats.membrane.color.setHSL(h, 0.8, 0.2);

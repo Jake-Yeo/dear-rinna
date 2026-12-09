@@ -2,7 +2,10 @@
 // round every building, lawns and parks, promenades, and a warm pool of light under every street lamp.
 // Beyond the painted area (the far city) the shader makes up the same kind of ground, with lamps scattered on it.
 import * as THREE from 'three';
+import landscape from './data/landscape.json';
 import { MAP } from './osmcity.js';
+import { surfaceTexture } from './surfaces.js';
+import { roadWidth, streetNetwork } from './streets.js';
 
 const X0 = -360, Z0 = -260, SPAN = 720, N = 2048;   // the painted area, in scene units, and its size in pixels
 const px = u => (u / SPAN) * N;
@@ -17,15 +20,13 @@ function paint() {
   // paving everywhere to start with: grey granite, a little warm
   g.fillStyle = '#121216'; g.fillRect(0, 0, N, N);
   // parks and lawns (from the map, when it has them), else grass round the trees
-  const lawn = '#0c140e';
-  for (const [kind, ...rings] of MAP.parks || []) {
-    g.fillStyle = kind === 1 ? '#203325' : kind === 2 ? '#1e2b2e' : kind === 3 ? '#232c22' : lawn;
+  const lawn = '#203124';
+  for (const [kind, ...rings] of landscape.parks) {
+    g.fillStyle = kind === 1 ? '#2c4834' : kind === 2 ? '#1e2b2e' : kind === 3 ? '#232c22' : lawn;
     g.beginPath();
     for (const r of rings) pairs(r).forEach(([x, z], i) => { const [u, v] = P(x, z); i ? g.lineTo(u, v) : g.moveTo(u, v); });
     g.fill('evenodd');
   }
-  g.fillStyle = lawn;
-  for (let i = 0; i < MAP.trees.length; i += 2) { const [u, v] = P(MAP.trees[i], MAP.trees[i + 1]); g.beginPath(); g.arc(u, v, px(2.6), 0, Math.PI * 2); g.fill(); }
   // pavements round the buildings: a lighter band along every wall
   g.lineJoin = 'round';
   g.strokeStyle = '#1c1b20'; g.lineWidth = px(2.2);
@@ -36,59 +37,50 @@ function paint() {
   for (const b of MAP.b) { poly(pairs(b[4])); g.fill(); }
   g.restore();
   // footpaths, promenades and plazas (from the map, when it has them)
-  for (const [kind, w, flat] of MAP.paths || []) {
+  for (const [kind, w, flat] of landscape.paths) {
     g.strokeStyle = kind === 1 ? '#3a3636' : '#302f35'; g.lineWidth = px(w); g.lineCap = 'round';
     poly(pairs(flat), false); g.stroke();
   }
   // the roads: kerb, asphalt, then the lane lines
   const roads = (MAP.traffic || []).map(([cls, lanes, one, flat]) => {
     const pts = []; for (let i = 0; i < flat.length; i += 3) pts.push([flat[i], flat[i + 2]]);
-    return { cls, w: Math.max(1.1, lanes * 0.62) * (one ? 1 : 1) + (cls === 0 ? 0.4 : 0), pts, one, lanes, high: flat[1] > 1.2 };
+    return { cls, w: roadWidth(cls, lanes), pts, one, lanes, high: flat[1] > 1.2 };
   }).filter(r => !r.high);
   g.lineCap = 'round';
   g.strokeStyle = '#1e1e22'; for (const r of roads) { g.lineWidth = px(r.w + 0.5); poly(r.pts, false); g.stroke(); }
   g.strokeStyle = '#0b0b0d'; for (const r of roads) { g.lineWidth = px(r.w); poly(r.pts, false); g.stroke(); }
-  g.lineCap = 'butt';
-  g.strokeStyle = 'rgba(205,200,190,0.55)'; g.lineWidth = Math.max(1, px(0.12)); g.setLineDash([px(1.1), px(1.6)]);
-  for (const r of roads) if (r.lanes > 1 && r.cls < 3) { poly(r.pts, false); g.stroke(); }
-  g.setLineDash([]);
-  g.strokeStyle = 'rgba(214,170,60,0.5)';   // the yellow edge lines
-  for (const r of roads) if (r.one && r.cls < 2) for (const s of [1, -1]) {
-    g.beginPath();
-    r.pts.forEach(([x, z], i) => {
-      const a = r.pts[Math.max(0, i - 1)], b = r.pts[Math.min(r.pts.length - 1, i + 1)];
-      const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, o = (r.w / 2 - 0.2) * s;
-      const [u, v] = P(x + (dz / l) * o, z - (dx / l) * o); i ? g.lineTo(u, v) : g.moveTo(u, v);
-    });
-    g.stroke();
-  }
   // light: warm sodium pools along the roads, whiter under the street and promenade lamps
-  g.globalCompositeOperation = 'lighter';
+  const lightCanvas = document.createElement('canvas');
+  lightCanvas.width = lightCanvas.height = N;
+  const lighting = lightCanvas.getContext('2d');
+  lighting.fillStyle = '#000'; lighting.fillRect(0, 0, N, N);
+  lighting.globalCompositeOperation = 'lighter';
   const glow = (x, z, r, rgb, a) => {
-    const [u, v] = P(x, z), R = px(r), gr = g.createRadialGradient(u, v, 0, u, v, R);
+    const [u, v] = P(x, z), R = px(r), gr = lighting.createRadialGradient(u, v, 0, u, v, R);
     gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(0.45, `rgba(${rgb},${a * 0.45})`); gr.addColorStop(1, `rgba(${rgb},0)`);
-    g.fillStyle = gr; g.fillRect(u - R, v - R, R * 2, R * 2);
+    lighting.fillStyle = gr; lighting.fillRect(u - R, v - R, R * 2, R * 2);
   };
-  for (const r of roads) {
-    if (r.cls > 2) continue;
-    let run = 0;
-    for (let i = 0; i < r.pts.length - 1; i++) {
-      const [ax, az] = r.pts[i], [bx, bz] = r.pts[i + 1], L = Math.hypot(bx - ax, bz - az);
-      for (; run < L; run += 5.5) {
-        const t = run / L, x = ax + (bx - ax) * t, z = az + (bz - az) * t, side = ((run * 7) | 0) % 2 ? 1 : -1;
-        const nx = (bz - az) / L, nz = -(bx - ax) / L;
-        glow(x + nx * side * r.w * 0.5, z + nz * side * r.w * 0.5, 4.2, '255,160,80', 0.22);
-      }
-      run -= L;
-    }
+  for (const {x,z,angle,cls} of streetNetwork().lamps) {
+    const armX=Math.cos(angle), armZ=-Math.sin(angle);
+    const rgb=cls===0?'255,179,109':'245,217,180';
+    glow(x+armX*.6,z+armZ*.6,3.5,rgb,.34);
+    glow(x+armX*.95,z+armZ*.95,1.7,rgb,.19);
   }
-  for (let i = 0; i < MAP.streets.length; i += 2) glow(MAP.streets[i], MAP.streets[i + 1], 3.2, '255,196,130', 0.2);
   for (let i = 0; i < MAP.lamps.length; i += 2) glow(MAP.lamps[i], MAP.lamps[i + 1], 2.4, '255,214,160', 0.26);
+  for (const [x,z,h] of MAP.marks.supertrees) {
+    for(let j=0;j<3;j++) {
+      const a=j*Math.PI*2/3;
+      glow(x+Math.cos(a)*1.12,z+Math.sin(a)*1.12,1.6,'198,127,197',.23);
+    }
+    glow(x,z,h*.42,'125,87,144',.13);
+  }
+  g.globalCompositeOperation = 'lighter';
+  g.drawImage(lightCanvas, 0, 0);
   g.globalCompositeOperation = 'source-over';
   // the light alone (for washing building walls from the street), at a quarter of the size
-  const lc = document.createElement('canvas'); lc.width = lc.height = N / 4;
-  const lx = lc.getContext('2d'); lx.fillStyle = '#000'; lx.fillRect(0, 0, N / 4, N / 4);
-  lx.filter = 'brightness(1.8) contrast(1.6)'; lx.drawImage(c, 0, 0, N / 4, N / 4); lx.filter = 'none';
+  const lc = document.createElement('canvas'); lc.width = lc.height = N / 2;
+  const lx = lc.getContext('2d'); lx.fillStyle = '#000'; lx.fillRect(0, 0, N / 2, N / 2);
+  lx.filter = 'brightness(1.8) contrast(1.6)'; lx.drawImage(lightCanvas, 0, 0, N / 2, N / 2); lx.filter = 'none';
   LIGHT = new THREE.CanvasTexture(lc); LIGHT.flipY = false; LIGHT.colorSpace = THREE.SRGBColorSpace;
   // how built-up each spot is: footprints, blurred, so narrow streets between big blocks read as enclosed
   const dc = document.createElement('canvas'); dc.width = dc.height = N / 8;
@@ -128,7 +120,7 @@ export function groundMaterial() {
       #include <lights_pars_begin>
       #include <shadowmap_pars_fragment>
       #include <shadowmask_pars_fragment>
-      uniform sampler2D map; uniform vec3 region;
+      uniform sampler2D map, scans; uniform vec3 region;
       varying vec3 vW;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
       void main() {
@@ -145,15 +137,17 @@ export function groundMaterial() {
         float sh = getShadowMask();
         col *= mix(mix(0.5, 1.0, sh), 1.0, smoothstep(0.08, 0.3, lum));
         col += vec3(0.008, 0.01, 0.016) * sh;   // open ground catches a little cool moonlight; shade is where it doesn't
-        // close up, the paving's grain and wear (no grid: a grid of joints reads as a checkerboard)
-        float d = length(cameraPosition - vW);
-        float grain = 0.88 + 0.24 * fract(sin(dot(floor(vW.xz * 6.), vec2(127.1, 311.7))) * 43758.5453);
-        col *= mix(grain, 1., smoothstep(8., 30., d));
+        // Scanned paving and turf use their physical tile sizes. Mipmaps integrate
+        // them at grazing angles; individual grains disappear naturally in the distance.
+        vec3 tile = texture2D(scans, vW.xz / .47).rgb;
+        float lawn = smoothstep(.002,.012,painted.g - max(painted.r, painted.b));
+        col *= mix(.69 + .57 * tile.g, .60 + .75 * tile.b, lawn);
         gl_FragColor = vec4(col, 1.);
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
   });
+  m.uniforms.scans = { value: surfaceTexture('ground-scans') };
   m.userData.shadows = true;
   return m;
 }

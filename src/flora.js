@@ -69,7 +69,7 @@ function atlas() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return (ATLAS = t);
 }
-const UV = { broad: [0, 0.5, 0.5, 1], fine: [0.52, 0.52, 0.98, 0.98], frond: [0.52, 0.25, 0.98, 0.5], bark: [0.76, 0.1] };   // [u0, v0, u1, v1] (v up)
+const UV = { broad: [0.001, 0.002, 0.499, 0.998], fine: [0.52, 0.52, 0.98, 0.98], frond: [0.52, 0.25, 0.98, 0.5], bark: [0.76, 0.1] };   // [u0, v0, u1, v1] (v up)
 
 // a tapered tube along a curve: bark, with a few sides, its radius shrinking from r0 to r1
 function taper(points, r0, r1, sides, bark) {
@@ -237,15 +237,20 @@ function instances(variants, list, mat) {
   });
   for (const { vi, items } of cells.values()) {
     const centre = items.reduce((a, t) => a.add(v.set(t[0], t[1], t[2])), new THREE.Vector3()).multiplyScalar(1 / items.length);
+    const transforms = items.map(([x, y, z, s = 1, rot = 0]) => {
+      const h = Math.sin(x * 3.1 + z * 7.7) * 0.5 + 0.5;
+      e.set(R(-0.04, 0.04), rot, R(-0.04, 0.04));
+      m.compose(v.set(x, y, z), q.setFromEuler(e), sc.set(s * (0.88 + 0.22 * h), s * (0.92 + 0.22 * (1 - h)), s * R(0.88, 1.1)));
+      col.setHSL(R(0.24, 0.31), R(0.12, 0.24), R(0.48, 0.60)).multiplyScalar(2.15);
+      return { matrix: m.clone(), tint: col.clone() };
+    });
     const pair = [true, false].map(detail => {
       const mesh = new THREE.InstancedMesh(variants[vi][detail ? 0 : 1], mat, items.length);
-      items.forEach(([x, y, z, s = 1, rot = 0], i) => {
-        const h = Math.sin(x * 3.1 + z * 7.7) * 0.5 + 0.5;
-        e.set(R(-0.05, 0.05), rot, R(-0.05, 0.05));
-        m.compose(v.set(x, y, z), q.setFromEuler(e), sc.set(s * (0.85 + 0.3 * h), s * (0.85 + 0.35 * (1 - h)), s * (0.85 + 0.3 * rnd())));
-        mesh.setMatrixAt(i, m);
-        mesh.setColorAt(i, col.setHSL(0.27 + 0.06 * rnd(), 0.15 + 0.2 * rnd(), 0.42 + 0.16 * rnd()).multiplyScalar(2.1));
+      transforms.forEach(({ matrix, tint }, i) => {
+        mesh.setMatrixAt(i, matrix);
+        mesh.setColorAt(i, tint);
       });
+      mesh.computeBoundingSphere();
       mesh.instanceColor.needsUpdate = true;
       mesh.userData.noEnvCapture = !detail;
       return mesh;

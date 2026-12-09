@@ -1,8 +1,11 @@
 // The land around Marina Bay: embankments, waterfront promenades, trees, lamps, traffic,
 // a foreground promenade with palms, and a low mist over the water.
 import * as THREE from 'three';
+import landscape from './data/landscape.json';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { rainTrees, palms, lamps, along } from './flora.js';
+import { plantingSpace } from './streets.js';
+import { gardenTerrain } from './landscape.js';
+import { rainTrees, palms, lamps } from './flora.js';
 import { groundMaterial, groundTexture } from './ground.js';
 
 let S = 777;
@@ -60,10 +63,24 @@ export function createShore(scene) {
   // ── promenade lamps along the water, rain trees set back from it and in the parks, palms along the MBS promenade
   const nearMerlion = (x, z, r) => Math.hypot(x - MERLION.x, z - MERLION.z) < r;
   root.add(lamps(pairs(MAP.lamps).filter(([x, z]) => !nearMerlion(x, z, 9)).map(([x, z]) => [x, LAND_Y, z])));
-  const [gx, gz] = MAP.marks.grove;   // the Supertree Grove keeps its own clearing
-  root.add(rainTrees(pairs(MAP.trees).filter(([x, z]) => !nearMerlion(x, z, 11) && Math.hypot(x - gx, z - gz) > 22).map(([x, z]) => [x, LAND_Y, z])));
+  const allowed = plantingSpace();
+  const terrain = gardenTerrain(allowed, MAP.marks.grove);
+  root.add(terrain.mesh);
+  const planted = [];
+  for (const [x, z] of [...pairs(landscape.trees), ...pairs(MAP.trees)]) {
+    const fx = x - MAP.marks.flyer[0], fz = z - MAP.marks.flyer[1];
+    const localX = fx * Math.cos(0.7) - fz * Math.sin(0.7), localZ = fx * Math.sin(0.7) + fz * Math.cos(0.7);
+    if ((localX / 18) ** 2 + (localZ / 12) ** 2 < 1) continue;
+    if (!allowed(x, z) || nearMerlion(x, z, 11) || MAP.marks.supertrees.some(([tx,tz]) => Math.hypot(x-tx,z-tz) < 3.4)) continue;
+    if (planted.some(t => Math.hypot(t[0] - x, t[2] - z) < 2.7)) continue;
+    planted.push([x, terrain.height(x, z), z, R(0.74, 0.99), R(0, Math.PI * 2)]);
+  }
+  root.add(rainTrees(planted));
   const pl = [];
-  for (let x = -28; x < 58; x += 3.1) pl.push([x, LAND_Y, 35.4 + (Math.round(x) % 2) * 0.3]);
+  for (let x = -28; x < 58; x += 3.6) {
+    const z = 35.4 + 0.25 * Math.sin(x * 0.2);
+    if (allowed(x, z)) pl.push([x, LAND_Y, z]);
+  }
   root.add(palms(pl));
 
   // (traffic and the bridges are in traffic.js, on the real roads)

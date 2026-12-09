@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { facadeMaterial } from './facade.js';
+import { financialCentre, financialTowerAt } from './financial-centre.js';
+import { streetNetwork } from './streets.js';
 import { cityMaps } from './ground.js';
 import { lauPaSat } from './laupasat.js';
 import MAP from './data/marina.json';
@@ -59,6 +61,7 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
   const root = new THREE.Group();
   const anim = [];
   const maps = cityMaps();
+  root.add(financialCentre(MAP.S,maps));
   const M = o => { const m = facadeMaterial({ hMax: 60, city: true, maps, ...o }); anim.push(m); return m; };
   const cellO = [0.62 * WS, 0.8 * WS], cellH = [0.42 * WS, 0.62 * WS];
   const mats = [
@@ -100,6 +103,7 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
   for (const [kind, seed, base, top, ext, holes] of MAP.b) {
     const B = buf[kind];
     let out = ring(ext); if (area(out) < 0) out.reverse();          // walls face out
+    if (top > 19 && financialTowerAt(out.reduce((v,p)=>v+p[0],0)/out.length,out.reduce((v,p)=>v+p[1],0)/out.length)) continue;
     if (LPS && top < 4) {                                            // the market itself is modelled separately
       let cx = 0, cz = 0; for (const [px, pz] of out) { cx += px; cz += pz; } cx /= out.length; cz /= out.length;
       if (Math.hypot(cx - LPS[0], cz - LPS[1]) < LPS[2] * 0.8) continue;
@@ -199,13 +203,13 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
     const arm = new THREE.CylinderGeometry(0.018, 0.018, 0.55, 6); arm.rotateZ(Math.PI / 2 - 0.25); arm.translate(0.26, H + 0.05, 0);
     const head = new THREE.BoxGeometry(0.26, 0.05, 0.11); head.translate(0.52, H + 0.11, 0);
     const lens = new THREE.BoxGeometry(0.2, 0.012, 0.08); lens.translate(0.52, H + 0.08, 0);
-    const n = MAP.streets.length / 2;
+    const streetLamps = streetNetwork().lamps, n = streetLamps.length;
     const poles = new THREE.InstancedMesh(mergeGeometries([pole, arm, head]), new THREE.MeshStandardMaterial({ color: '#5a5e66', metalness: 0.6, roughness: 0.5 }), n);
     const lenses = new THREE.InstancedMesh(lens, new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffc879').multiplyScalar(2) }), n);
     const mm = new THREE.Matrix4(), qq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), pp = new THREE.Vector3();
     const sl = [];
     for (let i = 0; i < n; i++) {
-      const x = MAP.streets[i * 2], z = MAP.streets[i * 2 + 1], a = Math.sin(x * 1.3 + z * 0.7) * Math.PI;
+      const { x, z, angle: a } = streetLamps[i];
       const LP = MAP.marks.lauPaSat, inLPS = LP && Math.hypot(x - LP[0], z - LP[1]) < LP[2] * 1.05;   // none inside the market
       mm.compose(pp.set(x, inLPS ? -50 : LAND_Y, z), qq.setFromAxisAngle(up, a), one);
       poles.setMatrixAt(i, mm); lenses.setMatrixAt(i, mm);
@@ -213,7 +217,7 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
     }
     root.add(poles, lenses);
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sl, 3));
-    root.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: '#ffc879', size: 0.6, transparent: true, opacity: 0.6, depthWrite: false })));
+    root.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: '#ffe2b2', size: 0.25, transparent: true, opacity: 0.46, depthWrite: false })));
   }
   const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(edges, 3));
   // (no outlines: real buildings don't have them)

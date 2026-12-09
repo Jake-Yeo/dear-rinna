@@ -77,7 +77,8 @@ export function lauPaSat(x, z, r, Y) {
   g.add(ceil);
 
   // ---- the roofs: dark standing-seam metal that catches the city's reflections, white hip rolls, scalloped valance
-  const roofMat = floodlit(new THREE.MeshStandardMaterial({ color: '#ffffff', map: seamTex(), roughness: 0.48, metalness: 0.4, emissive: '#0a0b0c', envMapIntensity: 1.0 }), lamps);
+  const roofSheet = seamTex();
+  const roofMat = floodlit(new THREE.MeshStandardMaterial({ color: '#ffffff', map: roofSheet, roughness: 0.45, metalness: 0.32, emissiveMap: roofSheet, emissive: '#85909b', emissiveIntensity: 0.65, envMapIntensity: 1.0 }), lamps);
   g.add(new THREE.Mesh(hip(R * 1.1, EAVE + 0.08, R * 0.6, RTOP), roofMat));
   g.add(new THREE.Mesh(hip(R * 0.66, CL, 0.85, UTOP), roofMat));
   const rolls = [];

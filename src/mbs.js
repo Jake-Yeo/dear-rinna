@@ -16,7 +16,7 @@ const R = (a, b) => a + rnd() * (b - a);
 export const TOWER_X = [-21, 0, 21];   // north, middle, south
 const H = 40;                          // tower tops
 export const TOP = 41.8;               // SkyPark deck surface
-const W = 8;                           // tower width (north–south)
+const W = 11.3;                           // tower width (north–south)
 const X0 = -38.3, XN = -25, X1 = 29.7; // SkyPark: north tip, north tower edge, south end
 const ZC = 0.4;                        // SkyPark centre line (slightly west of the towers)
 
@@ -79,8 +79,8 @@ function skyParkGeo() {
       const f = (e + 1) % 6;
       const c1 = EDGE_COL[e], c2 = EDGE_COL2[e];
       // gradient down each band: the fascia is brightest at its top, the hull fades towards the belly
-      put(xs[i], a[e], c1); put(xs[i + 1], b[e], c1); put(xs[i + 1], b[f], c2);
-      put(xs[i], a[e], c1); put(xs[i + 1], b[f], c2); put(xs[i], a[f], c2);
+      put(xs[i], a[e], c1); put(xs[i + 1], b[f], c2); put(xs[i + 1], b[e], c1);
+      put(xs[i], a[e], c1); put(xs[i], a[f], c2); put(xs[i + 1], b[f], c2);
     }
   }
   const g = new THREE.BufferGeometry();
@@ -109,6 +109,7 @@ function shell(x0, x1, z0, z1, y0, rise) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
   return g;
 }
 
@@ -129,32 +130,63 @@ export function makeMBS({ WS = 2.6 } = {}) {
   const anim = [];
 
   // ── towers
-  const hotel = facadeMaterial({ kind: 'hotel', cell: [0.36 * WS, 0.66 * WS], lit: 0.62, warm: 0.93, color: '#121925', intensity: 1.15, hMax: 42, metal: 0.65, rough: 0.3 });
+  const hotel = facadeMaterial({ kind: 'hotel', cell: [W / 12 * WS, H / 55 * WS], lit: 0.56, warm: 0.73, color: '#121925', intensity: 1.15, hMax: 42, metal: 0.65, rough: 0.3 });
   anim.push(hotel);
   const tgeos = [], fins = [], edgePts = [];
   const prof = towerProfile(), outer = outerEdge();
+  const angles = [0.13,-0.025,-0.19];
+  function fanTower(geometry, tx, i) {
+    return geometry.translate(-tx,0,0).rotateY(angles[i]).translate(tx,0, i===1 ? 0 : 1.55);
+  }
   TOWER_X.forEach((tx, i) => {
     const geo = new THREE.ExtrudeGeometry(prof, { depth: W, bevelEnabled: false, curveSegments: 20 });
     geo.rotateY(-Math.PI / 2);
     geo.translate(tx + W / 2, 0, 0);
     geo.setAttribute('bseed', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count).fill(17 + i * 31), 1));
-    tgeos.push(geo);
+    tgeos.push(fanTower(geo,tx,i));
     // white frames down both edges of the west face, as in every photo
     for (const sx of [-1, 1]) {
-      const f = new THREE.BoxGeometry(0.35, H, 0.35); f.translate(tx + sx * (W / 2 - 0.1), H / 2, 3.3); fins.push(f);
+      const f = new THREE.BoxGeometry(0.35, H, 0.35); f.translate(tx + sx * (W / 2 - 0.1), H / 2, 3.3); fins.push(fanTower(f,tx,i));
       // and the sweep of the east leg, outlined
-      for (let k = 0; k < outer.length - 1; k++) edgePts.push(tx + sx * (W / 2 + 0.02), outer[k].y, outer[k].x, tx + sx * (W / 2 + 0.02), outer[k + 1].y, outer[k + 1].x);
+      for (let k = 0; k < outer.length - 1; k++) for (const point of [outer[k], outer[k+1]]) {
+        const dx = sx * (W / 2 + 0.02), angle = angles[i];
+        edgePts.push(tx + dx*Math.cos(angle) + point.x*Math.sin(angle), point.y, point.x*Math.cos(angle)-dx*Math.sin(angle)+(i===1?0:1.55));
+      }
     }
-    const crown = new THREE.BoxGeometry(W, 0.3, 6.2); crown.translate(tx, H - 0.1, 0.2); fins.push(crown);
+    const crown = new THREE.BoxGeometry(W, 0.3, 6.2); crown.translate(tx, H - 0.1, 0.2); fins.push(fanTower(crown,tx,i));
   });
+  // Horizontal spandrels and the projecting fins of the west-facing curtain wall.
+  // These catch the skyline between rooms and give the 55 floors a consistent scale.
+  const trim = [];
+  for (const [i,x] of TOWER_X.entries()) {
+    for (let floor = 1; floor < 55; floor++) {
+      trim.push(fanTower(new THREE.BoxGeometry(W, 0.072, 0.12).translate(x, floor * H / 55, 3.24),x,i));
+    }
+    for (let bay = 1; bay < 12; bay++) {
+      trim.push(fanTower(new THREE.BoxGeometry(0.035, H - 0.4, 0.12).translate(x - W / 2 + bay * W / 12, H / 2, 3.25),x,i));
+    }
+  }
+  g.add(new THREE.Mesh(mergeGeometries(trim), new THREE.MeshStandardMaterial({
+    color: '#879194', roughness: 0.34, metalness: 0.5, emissive: '#42525e', emissiveIntensity: 0.29,
+  })));
   g.add(new THREE.Mesh(mergeGeometries(tgeos), hotel));
-  g.add(new THREE.Mesh(mergeGeometries(fins), new THREE.MeshBasicMaterial({ color: '#cfccc4' })));
+  g.add(new THREE.Mesh(mergeGeometries(fins), new THREE.MeshStandardMaterial({ color: '#b9b6ae', roughness: 0.42, metalness: 0.22, emissive: '#8a7765', emissiveIntensity: 0.32 })));
   const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(edgePts, 3));
-  g.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: '#b7bccb' })));
+  g.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: '#75777c' })));
 
   // ── SkyPark
   const { geo: spGeo, xs } = skyParkGeo();
-  g.add(new THREE.Mesh(spGeo, new THREE.MeshBasicMaterial({ vertexColors: true })));
+  const hullMetal = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.33, roughness: 0.33 });
+  hullMetal.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHull;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHull = position;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHull;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float underside = 1.-smoothstep(40.3,41.8,vHull.y);
+        float spacing = .5+.5*cos(vHull.x*1.3);
+        totalEmissiveRadiance += diffuseColor.rgb * mix(vec3(.31,.32,.35),vec3(.48,.31,.17)*(.65+.35*spacing),underside);`);
+  };
+  g.add(new THREE.Mesh(spGeo,hullMetal));
   // LED line under the fascia, and downlights along the belly
   const led = [], down = [];
   for (const x of xs) { const s = section(x); led.push(new THREE.Vector3(x, s[2][1] - 0.02, ZC + s[2][0] + 0.03)); }
@@ -181,7 +213,7 @@ export function makeMBS({ WS = 2.6 } = {}) {
       x.fillStyle = 'rgba(0,0,0,0.25)'; x.fillRect(rnd() * 64 | 0, i * 16, 1, 15);   // board ends
     }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.magFilter = THREE.NearestFilter;
+    t.magFilter = THREE.LinearFilter; t.anisotropy = 8;
     const outline = [];
     for (const x0 of xs) outline.push(new THREE.Vector2(x0, -(ZC + halfW(x0) - 0.06)));
     for (let i = xs.length - 1; i >= 0; i--) outline.push(new THREE.Vector2(xs[i], -(ZC - halfW(xs[i]) + 0.06)));

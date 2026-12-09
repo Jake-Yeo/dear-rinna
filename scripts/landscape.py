@@ -1,0 +1,96 @@
+"""Generate near-bay paths, greens and tree positions from the BBBike Singapore OSM PBF.
+Usage: python scripts/landscape.py Singapore.osm.pbf data/marina-bay-osm.json src/data/landscape.json
+Requires osmium and shapely. Projection matches scripts/osm.py.
+"""
+import json
+import math
+import sys
+
+import osmium
+from shapely.geometry import LineString, Polygon, box
+
+pbf, source, destination = sys.argv[1:]
+elements = json.load(open(source))['elements']
+mlon = 111320 * math.cos(math.radians(1.2834))
+
+def metres(lon, lat):
+    return ((lon - 103.86) * mlon, (lat - 1.2834) * 110574)
+
+def tower(n):
+    way = next(e for e in elements if e.get('tags', {}).get('name') == f'Marina Bay Sands Tower {n}')
+    return Polygon([metres(p['lon'], p['lat']) for p in way['geometry']]).centroid
+
+t1, t2, t3 = map(tower, [1, 2, 3])
+span = t1.distance(t3)
+ux, uy = (t1.x - t3.x) / span, (t1.y - t3.y) / span
+def project(lon, lat):
+    x, y = metres(lon, lat)
+    dx, dy = x - t2.x, y - t2.y
+    return ((dx * ux + dy * uy) * 42 / span, (dx * uy - dy * ux) * 42 / span - 12)
+
+bounds = box(-245, -190, 215, 305)
+def near(lon, lat):
+    return 103.835 < lon < 103.88 and 1.267 < lat < 1.308
+
+def flat(coords):
+    return [round(v, 2) for xy in coords for v in xy]
+
+parks, paths, trees, crossings = [], [], [], []
+def polygons(geom):
+    if geom.geom_type == 'Polygon' and geom.area > 2:
+        yield geom
+    elif hasattr(geom, 'geoms'):
+        for part in geom.geoms:
+            yield from polygons(part)
+
+class Landscape(osmium.SimpleHandler):
+    def node(self, n):
+        tree = n.tags.get('natural') == 'tree'
+        crossing = n.tags.get('highway') == 'crossing' and n.tags.get('crossing:markings') not in ('no', 'none')
+        if (tree or crossing) and near(n.location.lon, n.location.lat):
+            x, z = project(n.location.lon, n.location.lat)
+            if -245 < x < 215 and -190 < z < 305:
+                if tree:
+                    trees.extend((round(x, 2), round(z, 2)))
+                if crossing:
+                    zebra = n.tags.get('crossing_ref') == 'zebra' or 'zebra' in n.tags.get('crossing:markings', '')
+                    crossings.append([round(x, 2), round(z, 2), int(zebra)])
+
+    def way(self, w):
+        hw = w.tags.get('highway')
+        if hw not in ('footway', 'path', 'pedestrian', 'cycleway', 'steps') or len(w.nodes) < 2:
+            return
+        if w.tags.get('area') == 'yes' or w.tags.get('indoor') == 'yes' or w.tags.get('bridge') == 'yes' or w.tags.get('tunnel') == 'yes' or w.tags.get('layer', '0') != '0' or w.tags.get('level', '0') not in ('0', 'G'):
+            return
+        if not w.nodes[0].location.valid() or not near(w.nodes[0].lon, w.nodes[0].lat):
+            return
+        line = LineString([project(n.lon, n.lat) for n in w.nodes]).intersection(bounds).simplify(0.15)
+        if line.geom_type == 'LineString' and line.length > 0.5:
+            try:
+                width = float(w.tags.get('width', '3' if hw == 'pedestrian' else '2'))
+            except ValueError:
+                width = 2
+            paths.append([int(hw == 'pedestrian'), round(min(12, max(1, width)) * 42 / span, 2), flat(line.coords)])
+
+    def area(self, a):
+        tags = a.tags
+        leisure, land, natural = tags.get('leisure'), tags.get('landuse'), tags.get('natural')
+        if not (leisure in ('park', 'garden', 'pitch') or land in ('grass', 'meadow', 'recreation_ground') or natural in ('grassland', 'wood', 'scrub')):
+            return
+        for outer in a.outer_rings():
+            if len(outer) < 4 or not near(outer[0].lon, outer[0].lat):
+                continue
+            rings = [[project(n.lon, n.lat) for n in r] for r in [outer, *a.inner_rings(outer)]]
+            geom = Polygon(rings[0], rings[1:])
+            for p in polygons(geom.buffer(0).intersection(bounds).simplify(0.24)):
+                kind = 1 if leisure == 'pitch' else 3 if natural in ('wood', 'scrub') else 0
+                parks.append([kind, flat(p.exterior.coords), *[flat(h.coords) for h in p.interiors]])
+Landscape().apply_file(pbf, locations=True)
+towers = []
+for number in (1, 2, 3):
+    name = f'Marina Bay Financial Centre Tower {number}'
+    way = next(e for e in elements if e.get('tags', {}).get('name') == name)
+    towers.append(flat([project(p['lon'],p['lat']) for p in way['geometry'][:-1]]))
+with open(destination, 'w') as f:
+    json.dump(dict(about='OpenStreetMap contributors, ODbL; BBBike Singapore extract', paths=paths, parks=parks, trees=trees, crossings=crossings, mbfc=towers), f, separators=(',', ':'))
+print(len(paths), 'surface paths;', len(parks), 'greens;', len(trees) // 2, 'mapped trees')

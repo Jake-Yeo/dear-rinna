@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
@@ -44,17 +44,22 @@ export async function loadModels(scene, { mbsFacade, onMBS, onLotus, onTrees, wi
     // white fibre-reinforced skin, floodlit plain warm-white from round its pool (purple only during light shows)
     const white = floodlit(new THREE.MeshStandardMaterial({ color: '#ece7de', roughness: 0.42, metalness: 0.0, emissive: '#141312', envMapIntensity: 0.9, side: THREE.DoubleSide }),
       [[-36.2, 0.4, 26.5, 0.5, 0.46, 0.4, 7.5], [-25.2, 0.4, 37.5, 0.48, 0.45, 0.4, 7.5], [-47.2, 0.4, 37.5, 0.5, 0.46, 0.4, 7.5], [-36.2, 0.4, 48.5, 0.48, 0.45, 0.4, 7.5], [-36.2, 18, 37.5, 0.02, 0.02, 0.03, 18]]);
-    const glass = new THREE.MeshStandardMaterial({ color: '#202a33', roughness: 0.15, metalness: 0.8, emissive: '#ffd9a8', emissiveIntensity: 0.55, envMapIntensity: 1.2 });
+    const glass = new THREE.MeshStandardMaterial({ color: '#344853', roughness: 0.17, metalness: 0.48, emissive: '#596a78', emissiveIntensity: 0.2, envMapIntensity: 1.2 });
     m.traverse(o => {
       if (!o.isMesh) return;
-      // smooth the curved petals, keeping their sharp edges sharp
-      // smooth the shading across the petals' panels, keeping only the sharp rims sharp
-      try {
-        let g = o.geometry.clone();
-        for (const k of ['normal', 'uv', 'color']) if (g.attributes[k]) g.deleteAttribute(k);
-        o.geometry = toCreasedNormals(mergeVertices(g, 1e-4), Math.PI * 0.45);
-      } catch (e) { console.warn('ArtScience smoothing', e); }
-      o.material = /Glass|Metal/i.test(o.material?.name || '') ? glass : white;
+      const original = o.material;
+      const geom = o.geometry;
+      // The SketchUp exporter stores cladding, metalwork and glazing in a shared
+      // palette texture. Keep those UVs when smoothing the curved skin.
+      o.geometry = toCreasedNormals(geom, Math.PI * 0.31);
+      const material = (original.transparent ? glass : white).clone();
+      material.map = original.map;
+      if (!original.transparent) {
+        material.onBeforeCompile = white.onBeforeCompile;
+        material.customProgramCacheKey = white.customProgramCacheKey;
+      }
+      o.material = material;
+      o.castShadow = o.receiveShadow = true;
     });
     m.position.set(-c.x, 0, -c.z);   // model y = 0 is ground level; the pool sits below it
     const holder = new THREE.Group(); holder.add(m); holder.scale.setScalar(0.2);

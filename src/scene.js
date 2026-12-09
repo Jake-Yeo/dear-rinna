@@ -10,6 +10,8 @@ import { makeMBS as buildMBS } from './mbs.js';
 import { makeOsmCity, MAP } from './osmcity.js';
 import { createGrove } from './supertrees.js';
 import { createTraffic } from './traffic.js';
+import { localLights } from './local-lights.js';
+import { singaporeFlyer } from './flyer.js';
 import { makeMerlionPark } from './merlion.js';
 
 // deterministic randomness, so the skyline is the same on every visit
@@ -95,7 +97,7 @@ function makeSky() {
         }
         // moon behind thin cloud: soft halo, disc dimmed by cover
         float m = max(dot(d, moonDir), 0.);
-        float disc = smoothstep(0.99972, 0.99985, m);
+        float disc = smoothstep(0.999978, 0.999994, m);
         c += vec3(0.55,0.54,0.5) * disc * (1. - cov*0.75);
         c += vec3(0.04,0.04,0.036) * pow(m, 400.) * (1. - cov*0.4) + vec3(0.008,0.008,0.007) * pow(m, 30.) * (0.5 + cov);
         // a few stars in the clear patches high up
@@ -160,7 +162,9 @@ function makeWater(renderer) {
         vec3 N = normalize(vec3(-sl.x, 1., -sl.y));
         vec3 V = normalize(cameraPosition - vWorld);
         // the mirror image, bent by the waves; tall lights smear into long vertical streaks as on real water
-        vec4 uv = vUv; uv.xy += vec2(N.x, N.z * 0.6) * 0.09 * uv.w;
+        vec4 uv = vUv;
+        vec2 bend = (mat3(viewMatrix) * vec3(N.x,0.,N.z)).xy;
+        uv.xy += bend * vec2(.057,.094) * uv.w;
         vec3 refl = vec3(0.); float wsum = 0.;
         for (int i=0;i<9;i++){ float o = float(i-4); float w = exp(-o*o/10.); vec4 u = uv; u.y += o*0.0045*uv.w*(0.4+0.6*detail); refl += texture2DProj(tDiffuse, u).rgb * w; wsum += w; }
         refl /= wsum;
@@ -457,76 +461,6 @@ function makeDome(L, W, H, peak = 0.35, cloud = false) {
   return g;
 }
 
-// The Singapore Flyer, from photos and its specs: 165 m to the top, a 150 m wheel whose hub sits on two slender
-// white A-frame legs over a three-storey glass terminal; the rim is a tubular truss (two rings tied by a lattice),
-// spun to the hub by fans of cables from both rings; 28 glass capsules hang outside the rim, lit from inside.
-function makeFlyer() {
-  const g = new THREE.Group(), wheel = new THREE.Group();
-  const Rw = 13.9, HUB = 30.6 - Rw, D = 0.55;   // (bottom of the rim about 15 m up)            // radius, hub height, half the rim's depth
-  const white = new THREE.MeshStandardMaterial({ color: '#e9edf2', roughness: 0.35, metalness: 0.6, emissive: '#9fb0c8', emissiveIntensity: 0.35 });
-  // the rim: two rings and the lattice between them
-  for (const z of [-D, D]) { const r = new THREE.Mesh(new THREE.TorusGeometry(Rw, 0.12, 8, 200), white); r.position.z = z; wheel.add(r); }
-  const inner = new THREE.Mesh(new THREE.TorusGeometry(Rw - 0.7, 0.07, 6, 200), white); wheel.add(inner);
-  const lat = [];
-  const N = 112;
-  for (let i = 0; i < N; i++) {
-    const a = (i / N) * Math.PI * 2, b = ((i + 1) / N) * Math.PI * 2;
-    const P = (ang, r, z) => new THREE.Vector3(Math.cos(ang) * r, Math.sin(ang) * r, z);
-    lat.push(P(a, Rw, -D), P(b, Rw, D), P(a, Rw, D), P(b, Rw, -D), P(a, Rw, -D), P(a, Rw - 0.7, 0), P(a, Rw, D), P(a, Rw - 0.7, 0));
-  }
-  wheel.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lat), new THREE.LineBasicMaterial({ color: '#c9d3e2' })));
-  // spokes: cables from each side of the hub to the far ring, so they cross when seen side-on
-  const sp = [];
-  for (let i = 0; i < 64; i++) { const a = (i / 64) * Math.PI * 2, z = i % 2 ? 2.2 : -2.2; sp.push(new THREE.Vector3(Math.cos(a) * 0.9, Math.sin(a) * 0.9, z), new THREE.Vector3(Math.cos(a) * (Rw - 0.7), Math.sin(a) * (Rw - 0.7), -z * 0.2)); }
-  wheel.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(sp), new THREE.LineBasicMaterial({ color: '#8f9db8', transparent: true, opacity: 0.6 })));
-  // the hub and its spindle
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 4.6, 20), white); hub.rotation.x = Math.PI / 2; wheel.add(hub);
-  // capsules: glass pods on the outside of the rim, each lit, with a frame round the middle
-  const glass = new THREE.MeshStandardMaterial({ color: '#9ec4d8', roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.55, emissive: '#cfe6f2', emissiveIntensity: 0.45, envMapIntensity: 1.5 });
-  const cap = new THREE.CapsuleGeometry(0.62, 1.5, 6, 14); cap.rotateX(Math.PI / 2);
-  const band = new THREE.TorusGeometry(0.64, 0.05, 4, 16);
-  const caps = [], bands = [], inside = [];
-  for (let i = 0; i < 28; i++) {
-    const a = (i / 28) * Math.PI * 2, r = Rw + 1.0;
-    const c = cap.clone(); c.translate(Math.cos(a) * r, Math.sin(a) * r, 0); caps.push(c);
-    const bd = band.clone(); bd.translate(Math.cos(a) * r, Math.sin(a) * r, 0); bands.push(bd);
-    inside.push(Math.cos(a) * r, Math.sin(a) * r, 0);
-  }
-  wheel.add(new THREE.Mesh(mergeGeometries(caps), glass));
-  wheel.add(new THREE.Mesh(mergeGeometries(bands), white));
-  const ig = new THREE.BufferGeometry(); ig.setAttribute('position', new THREE.Float32BufferAttribute(inside, 3));
-  wheel.add(new THREE.Points(ig, new THREE.PointsMaterial({ color: '#dff0ff', size: 0.9, transparent: true, opacity: 0.55 })));
-  // a string of LEDs round the rim
-  const led = []; for (let i = 0; i < 360; i++) { const a = (i / 360) * Math.PI * 2; for (const z of [-D, D]) led.push(Math.cos(a) * (Rw + 0.13), Math.sin(a) * (Rw + 0.13), z); }
-  const lg2 = new THREE.BufferGeometry(); lg2.setAttribute('position', new THREE.Float32BufferAttribute(led, 3));
-  wheel.add(new THREE.Points(lg2, new THREE.PointsMaterial({ color: '#cfe4ff', size: 0.12 })));
-  wheel.position.y = HUB;
-  g.add(wheel);
-  // the legs: two A-frames, one each side of the wheel, from the terminal roof up to the ends of the spindle
-  const legs = [];
-  for (const z of [-2.6, 2.6]) for (const x of [-7.5, 7.5]) {
-    const a = new THREE.Vector3(x, 0, z * 1.6), b = new THREE.Vector3(0, HUB, z);
-    const L = a.distanceTo(b), c = new THREE.CylinderGeometry(0.32, 0.45, L, 10);
-    c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
-    c.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); legs.push(c);
-  }
-  g.add(new THREE.Mesh(mergeGeometries(legs), white));
-  // the terminal: a three-storey oval of glass wrapped round the wheel's foot (as in photos from above), lit warm,
-  // under a broad roof garden
-  const tt = facade({ cols: 80, rows: 3, lit: 0.85, warm: 0.9, full: 0.5, w: 1024, h: 64, fx: 0.97, fy: 0.85 });
-  tt.repeat.set(1, 1);
-  const shell = new THREE.CylinderGeometry(1, 1, 2.8, 64, 1, true); shell.scale(17, 1, 9.5); shell.translate(0, 1.4, -4);
-  g.add(new THREE.Mesh(shell, new THREE.MeshStandardMaterial({ color: '#1b2430', metalness: 0.7, roughness: 0.12, emissive: '#ffffff', emissiveMap: tt, emissiveIntensity: 0.65, envMapIntensity: 1.3, side: THREE.DoubleSide })));
-  const roofG = new THREE.CylinderGeometry(1, 1, 0.3, 64); roofG.scale(17.6, 1, 10); roofG.translate(0, 2.95, -4);
-  const hole = new THREE.Mesh(roofG, new THREE.MeshStandardMaterial({ color: '#2e3a2c', roughness: 0.9, emissive: '#1a221a' }));
-  g.add(hole);
-  // the band of warm light under the roof's edge
-  const edge = new THREE.Mesh(new THREE.TorusGeometry(1, 0.012, 4, 96), new THREE.MeshBasicMaterial({ color: '#ffd29a' }));
-  edge.scale.set(17.7, 10.1, 1); edge.rotation.x = Math.PI / 2; edge.position.set(0, 2.78, -4); g.add(edge);
-  g.userData.wheel = wheel;
-  return g;
-}
-
 // ── Esplanade: the two "durian" domes
 function makeDurians() {
   const c = document.createElement('canvas'); c.width = 512; c.height = 256;
@@ -598,12 +532,40 @@ function makeDurians() {
 // ── bumboats crossing the bay
 function makeBoat() {
   const g = new THREE.Group();
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.5, 1.1), new THREE.MeshStandardMaterial({ color: '#2a1c14', roughness: 0.7 }));
-  hull.position.y = 0.25; g.add(hull);
-  const cab = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.6, 0.95), new THREE.MeshStandardMaterial({ color: '#2a2018', emissive: '#ffb060', emissiveIntensity: 0.55 }));
-  cab.position.set(-0.2, 0.8, 0); g.add(cab);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 1.15), new THREE.MeshStandardMaterial({ color: '#7a1f1f' }));
-  roof.position.set(-0.2, 1.14, 0); g.add(roof);
+  const stations = [[-1.62,0.27,0.42],[-1.35,0.50,0.40],[-0.6,0.56,0.38],[0.65,0.54,0.38],[1.18,0.40,0.46],[1.58,0.15,0.56],[1.79,0.02,0.62]];
+  const planks = [], c = new THREE.Color(), colors = [];
+  function face(a,b,d,e,tone) {
+    c.set(tone);
+    for (const p of [a,b,d,a,d,e]) { planks.push(...p); colors.push(c.r,c.g,c.b); }
+  }
+  for (let i = 1; i < stations.length; i++) {
+    const [xa,wa,ya] = stations[i-1], [xb,wb,yb] = stations[i];
+    for (const side of [-1,1]) {
+      face([xa,0.01,side*wa*.68],[xb,0.01,side*wb*.68],[xb,yb,side*wb],[xa,ya,side*wa], '#614939');
+      face([xa,ya,side*wa],[xb,yb,side*wb],[xb,yb+.052,side*wb],[xa,ya+.052,side*wa], '#ad674c');
+    }
+    face([xa,ya,-wa],[xa,ya,wa],[xb,yb,wb],[xb,yb,-wb], '#786044');
+  }
+  const hull = new THREE.BufferGeometry();
+  hull.setAttribute('position', new THREE.Float32BufferAttribute(planks,3));
+  hull.setAttribute('color', new THREE.Float32BufferAttribute(colors,3)); hull.computeVertexNormals();
+  g.add(new THREE.Mesh(hull,new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:0.54,emissive:'#211c18'})));
+  const wood = [], panes = [], trim = [];
+  for (const side of [-1,1]) {
+    wood.push(new THREE.BoxGeometry(2.1,.19,.055).translate(-.14,.55,side*.43));
+    for(let i=0;i<=6;i++) wood.push(new THREE.BoxGeometry(.038,.47,.05).translate(-1.18+i*.35,.83,side*.43));
+    for(let i=0;i<6;i++) {
+      const x=-1.0+i*.35;
+      panes.push(new THREE.BoxGeometry(.30,.30,.024).translate(x,.83,side*.40));
+      trim.push(new THREE.BoxGeometry(.26,.027,.036).translate(x,.97,side*.42));
+    }
+  }
+  const roof = new THREE.CylinderGeometry(1,1,.12,24).scale(1.37,1,.57).translate(-.16,1.09,0);
+  batch(wood, new THREE.MeshStandardMaterial({color:'#6e5340',roughness:.43,emissive:'#251c16'}));
+  batch(panes, new THREE.MeshStandardMaterial({color:'#3a525c',emissive:'#b48e61',emissiveIntensity:.42,metalness:.35,roughness:.17}));
+  batch(trim, new THREE.MeshBasicMaterial({color:'#f1c28a'}));
+  g.add(new THREE.Mesh(roof,new THREE.MeshStandardMaterial({color:'#723d32',emissive:'#3f2825',roughness:.56})));
+  function batch(parts, material) { g.add(new THREE.Mesh(mergeGeometries(parts),material)); }
   const nav = new THREE.BufferGeometry();
   nav.setAttribute('position', new THREE.Float32BufferAttribute([1.4, 0.7, 0.55, 1.4, 0.7, -0.55, -1.5, 1.3, 0], 3));
   nav.setAttribute('color', new THREE.Float32BufferAttribute([0.2, 1, 0.4, 1, 0.15, 0.15, 1, 1, 1], 3));
@@ -628,19 +590,20 @@ export function createBay(renderer, { pixel = false } = {}) {
   // pixel art: windows ~2.6x bigger so each room lands on a whole art pixel
   const WS = pixel ? 2.0 : 1;
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2('#07080d', 0.00095);   // thin enough to see the city out to the horizon
+  scene.fog = new THREE.FogExp2('#191d2a', 0.00125);   // thin enough to see the city out to the horizon
   // night lighting, after photos: little flat ambient light, a moon strong enough to cast real shadows (computed
   // once: nothing that casts them moves), and the warm glow of the city from low down
-  scene.add(new THREE.HemisphereLight('#1c2233', '#1a140f', 0.12));
+  scene.add(new THREE.HemisphereLight('#899ab8', '#716351', 0.29));
   const moon = new THREE.DirectionalLight('#9fb0d0', 0.3);
   const SHC = new THREE.Vector3(0, 0, 100);   // centre of the detailed map
   moon.position.copy(SHC).addScaledVector(MOON_DIR, 600); moon.target.position.copy(SHC); scene.add(moon, moon.target);
   moon.castShadow = true;
   moon.shadow.mapSize.set(2048, 2048);
   Object.assign(moon.shadow.camera, { left: -380, right: 380, top: 380, bottom: -380, near: 100, far: 1300 });
-  moon.shadow.bias = -0.0008; moon.shadow.normalBias = 0.6; moon.shadow.radius = 3;
+  moon.shadow.bias = -0.0008; moon.shadow.normalBias = 0.09; moon.shadow.radius = 3;
   const cityFill = new THREE.DirectionalLight('#ffb37a', 0.1); cityFill.position.set(0.2, 0.35, 1); scene.add(cityFill);
 
+  const updateLocalLights = localLights(scene);
   const sky = makeSky(); scene.add(sky);
   // environment map from the sky, so glass and steel reflect the clouds and city glow
   let environmentTarget;
@@ -706,7 +669,7 @@ export function createBay(renderer, { pixel = false } = {}) {
   const mbs = buildMBS({ WS }); scene.add(mbs);
   // the landmarks we have models for stand where they really are (from the OpenStreetMap footprints)
   const lotus = makeLotus(new THREE.Vector3(-36.2, 0, 37.5), 0.35); scene.add(lotus);
-  const flyer = makeFlyer(); flyer.position.set(-134.4, 0, -11.7); flyer.rotation.y = 0.7; scene.add(flyer);
+  const flyer = singaporeFlyer(MAP.S); flyer.position.set(-134.4, 0, -11.7); flyer.rotation.y = 0.7; scene.add(flyer);
   const durians = makeDurians(); durians.position.set(-65, 0, 146); durians.rotation.y = Math.atan2(-6, 21) - Math.PI; durians.scale.set(0.85, 1, 0.85); scene.add(durians);   // Concert Hall, then the Theatre to its north
 
   // Gardens by the Bay, behind MBS: the Supertree Grove (real trees, real spots) and its garden lights
@@ -755,20 +718,26 @@ export function createBay(renderer, { pixel = false } = {}) {
   // real models replace the hand-built stand-ins as they arrive
   loadModels(scene, {
     windowScale: WS,
-    // (the ArtScience Museum is built in code now, smooth: the downloaded model was too faceted)
+    onLotus(model) {
+      model.name = 'ArtScience Museum';
+      model.position.set(-36.2, 0.05, 37.5);
+      scene.add(model); scene.remove(lotus);
+      renderer.shadowMap.needsUpdate = true;
+    },
   });
 
   let laserLevel = 0;
   return {
     scene, water, foreground: fg, refreshEnvironment, releaseEnvironment, captureCity, traffic, moon,
     setLasers(v) { laserLevel = v; },
-    update(t, dt) {
+    update(t, dt, camera) {
+      updateLocalLights(camera,dt);
       sky.material.uniforms.time.value = t;
       for (const m of anims) if (m.userData.time) m.userData.time.value = t;
       park.userData.update(t);
       water.material.uniforms.time.value = t;
-      flyer.userData.wheel.rotation.z = t * 0.02;
-      grove.update(t); traffic.update(t);
+      flyer.userData.update(t);
+      grove.update(t); traffic.update(t, camera);
       const blink = Math.sin(t * 2.4) > 0.55 ? 1 : 0.08;
       for (const r of city.userData.red) r.material.opacity = blink;
       mbs.userData.av.material.opacity = blink;

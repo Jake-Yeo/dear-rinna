@@ -1,6 +1,7 @@
 // Procedural night-time facades. Every window is decided in the shader from world position,
 // so detail stays crisp at any distance and every building, floor and room is different.
 import * as THREE from 'three';
+import { curtainWall } from './glass.js';
 
 const COMMON = `
   float fh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -15,6 +16,9 @@ const COMMON = `
 // city: true for the real-map buildings (osmcity.js), which also carry each building's base and roof height, so
 // every one gets its own glass, lit shopfronts along the street, and on some towers a lit crown
 export function facadeMaterial({ cell = [0.62, 0.8], lit = 0.45, warm = 0.4, kind = 'office', color = '#10151f', intensity = 1, hMax = 60, metal = 0.75, rough = 0.25, glow = null, city = false, maps = null } = {}) {
+  if (!glow && (kind === 'office' || kind === 'hotel')) {
+    return curtainWall({ kind, cell, lit, warm, intensity, city, maps });
+  }
   const mat = new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough, emissive: '#ffffff', emissiveIntensity: intensity, envMapIntensity: 0.7 });
   const K = { office: 0, hotel: 1, home: 2, mall: 3 }[kind] ?? 0;
   mat.onBeforeCompile = sh => {
@@ -49,9 +53,7 @@ export function facadeMaterial({ cell = [0.62, 0.8], lit = 0.45, warm = 0.4, kin
         // can't be drawn without shimmering, so it fades to its average (lit fraction, glass, frame) instead
         vec2 fw = fwidth(g);
         float aa = smoothstep(0.18, 0.5, max(fw.x, fw.y));
-        // floor by floor: some fully lit, some dark, most mixed
-        float fr = fh(vec2(id.y, s));
-        float p = uLit * (fr < 0.14 ? 1.9 : fr > 0.82 ? 0.12 : 1.0);${city ? '\n        p *= 0.5 + 0.95 * fh(vec2(vSeed, 7.0));   // some buildings busy, some nearly dark' : ''}
+        float p = clamp(uLit + 0.13 * (fn(vec2(id.x / 6.0, id.y / 3.0) + s) - 0.5), 0.05, 0.95);
         // offices light up in blocks of bays; hotel rooms one by one
         vec2 rid = uKind < 0.5 ? vec2(floor(id.x / 3.0), id.y) : id;
         float on = step(fh(rid + s), p);

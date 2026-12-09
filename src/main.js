@@ -131,7 +131,7 @@ const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, 
 // Size the passes in drawing-buffer pixels so resizing allocates each target once.
 composer.setPixelRatio(1);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = PIXEL ? new UnrealBloomPass(renderer.getDrawingBufferSize(bufferSize), 0.4, 0.3, 0.6) : new UnrealBloomPass(renderer.getDrawingBufferSize(bufferSize), 0.55, 0.55, 0.62);
+const bloom = PIXEL ? new UnrealBloomPass(renderer.getDrawingBufferSize(bufferSize), 0.4, 0.3, 0.6) : new UnrealBloomPass(renderer.getDrawingBufferSize(bufferSize), 0.27, 0.35, 0.78);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const PALETTE = [
@@ -147,13 +147,12 @@ const PALETTE = [
   '#c45cd6', '#8a3fa0', '#5d3a80', '#ff8fc8', '#3fb7a8', '#2a6b73', '#4fc3d6', '#d9343a', '#ff4b3a', '#8e1f24', '#16301f', '#2a5233', '#5a7a3a',
 ].map(h => new THREE.Color(h));
 PALETTE.forEach(c => c.convertLinearToSRGB());
-// film finish (teal/amber split tone, vignette, grain) or, in pixel mode, palette + ordered dither
+// film finish (teal/amber split tone and vignette) or, in pixel mode, palette + ordered dither
 const grade = new ShaderPass({
   defines: { PALN: PALETTE.length },
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, aspect: { value: 1 }, pixelMode: { value: PIXEL ? 1 : 0 }, pal: { value: PALETTE } },
+  uniforms: { tDiffuse: { value: null }, aspect: { value: 1 }, pixelMode: { value: PIXEL ? 1 : 0 }, pal: { value: PALETTE } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; uniform float aspect; uniform float pixelMode; uniform vec3 pal[PALN]; varying vec2 vUv;
-    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float aspect; uniform float pixelMode; uniform vec3 pal[PALN]; varying vec2 vUv;
     float bayer2(vec2 a){ a = floor(a); return fract(a.x / 2. + a.y * a.y * .75); }
     float bayer4(vec2 a){ return bayer2(.5 * a) * .25 + bayer2(a); }
     vec3 nearest(vec3 c){
@@ -169,7 +168,7 @@ const grade = new ShaderPass({
       vec2 d = (vUv-0.5)*vec2(aspect,1.);
       c *= 1.0 - smoothstep(0.35, 1.05, length(d))*0.55;
       if (pixelMode > 0.5) { c += (bayer4(gl_FragCoord.xy) - 0.5) * 0.045; c = nearest(clamp(c, 0., 1.)); }
-      else c += (h(vUv*vec2(1000.,1700.) + fract(time*7.))-0.5)*0.022;
+
       gl_FragColor = vec4(c,1.);
     }`,
 });
@@ -703,13 +702,13 @@ function frame() {
   camera.position.copy(pos); camera.lookAt(look);
 
   checkSound(dt);
-  bay.update(t, dt);
+  bay.update(t, dt, camera);
   fw.update(dt, renderer.getPixelRatio());
   lanterns.update(t, dt, camera, renderer);
   audio.update();
   field.update(t, camera, renderer);
 
-  grade.uniforms.time.value = t; grade.uniforms.aspect.value = camera.aspect;
+  grade.uniforms.aspect.value = camera.aspect;
   if (gallery && gallery.visible) gallery.update(t, camera, memFocus);
   composer.render();
   if (gallery) gallery.render(camera);

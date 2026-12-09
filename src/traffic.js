@@ -4,6 +4,9 @@
 // is coming towards you or a tail light if it's going away. Singapore drives on the left.
 // Road and bridge lines: OpenStreetMap contributors (ODbL), prepared by scripts/osm.py.
 import * as THREE from 'three';
+import { nearTraffic } from './vehicles.js';
+import { crossingPaint, roadSurface } from './streets.js';
+import { cityMaps } from './ground.js';
 import { MAP } from './osmcity.js';
 
 let seed = 99;
@@ -54,6 +57,7 @@ export function createTraffic(scene) {
       }
     }
   }
+  const updateCars = nearTraffic(root, roads, aRoad, aMove);
   const cars = aRoad.length / 4;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cars * 3), 3));
@@ -99,26 +103,13 @@ export function createTraffic(scene) {
   const points = new THREE.Points(geo, mat); points.frustumCulled = false; points.renderOrder = 2;
   root.add(points);
 
-  // a faint sodium glow along every road, so the street grid shows the way it does from above at night
-  const gl = [];
-  for (const r of roads) {
-    if (r.cls > 2) continue;
-    for (let i = 0; i < r.pts.length - 1; i++) gl.push(...r.pts[i].slice(0, 3), ...r.pts[i + 1].slice(0, 3));
-  }
-  const glowGeo = new THREE.BufferGeometry(); glowGeo.setAttribute('position', new THREE.Float32BufferAttribute(gl, 3));
-  const glow = new THREE.LineSegments(glowGeo, new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: `varying float vD; void main(){ vec4 mv = modelViewMatrix * vec4(position + vec3(0., 0.05, 0.), 1.); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `varying float vD; void main(){ float a = smoothstep(25., 70., vD) * (1. - smoothstep(500., 900., vD)); gl_FragColor = vec4(vec3(0.55, 0.3, 0.1) * a * 0.42, 1.); }`,
-  }));
-  glow.renderOrder = 1;
-  root.add(glow);
-
+  const { light, region } = cityMaps();
+  root.add(roadSurface(light, region), crossingPaint());
   root.add(makeBridges());
 
   return {
     root,
-    update(t) { mat.uniforms.time.value = t; },
+    update(t, camera) { mat.uniforms.time.value = t; updateCars(t, camera); },
     resize(h) { mat.uniforms.scale.value = h * 0.5; },
   };
 }
