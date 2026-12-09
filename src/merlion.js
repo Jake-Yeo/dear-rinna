@@ -83,6 +83,8 @@ function statue() {
 }
 
 const MERLION_H = 8.6 / map.S;
+// settles once the detailed statue is in the scene (or failed to load): the page warms up after this
+export let merlionLoaded = Promise.resolve();
 function loadModel() {
   const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
   return new Promise((ok, fail) => loader.load('models/merlion.glb', gltf => {
@@ -230,7 +232,7 @@ export function makeMerlionPark({ WS = 2.6 } = {}) {
   up.add(simple);
   let j = jet(new THREE.Vector3(0, MERLION_H * .87 + LIFT, -MERLION_H * .24)); m.add(j);
   // the detailed sculpted Merlion (simplified from a 260k-triangle model to about 15k), swapped in once loaded
-  loadModel().then(model => {
+  merlionLoaded = loadModel().then(model => {
     up.remove(simple); up.add(model);
     // its floodlights were set in statue space: carry them to where the statue stands
     m.updateMatrixWorld(true);

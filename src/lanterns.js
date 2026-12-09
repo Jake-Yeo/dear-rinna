@@ -63,7 +63,7 @@ export function createLanterns(scene) {
   pts.renderOrder = 5;
   scene.add(pts);
 
-  let next = 0, count = 0, now = 0, rate = 0, acc = 0;
+  let next = 0, count = 0, now = 0, rate = 0, acc = 0, batching = false;
   const bufferSize = new THREE.Vector2();
   const area = { x0: -40, x1: 60, z0: 14, z1: 110 };
   function release(x, z, delay = 0) {
@@ -74,8 +74,7 @@ export function createLanterns(scene) {
     seed[i * 4 + 1] = 0.95 + Math.random() * 0.8;
     seed[i * 4 + 2] = Math.random() * 6.283;
     seed[i * 4 + 3] = 0.55 + Math.random() * 0.35;
-    geo.attributes.position.addUpdateRange(i * 3, 3);
-    geo.attributes.aSeed.addUpdateRange(i * 4, 4);
+    if (!batching) { geo.attributes.position.addUpdateRange(i * 3, 3); geo.attributes.aSeed.addUpdateRange(i * 4, 4); }
     geo.attributes.position.needsUpdate = true;
     geo.attributes.aSeed.needsUpdate = true;
   }
@@ -85,7 +84,13 @@ export function createLanterns(scene) {
     // a little cluster where she taps, so it feels like her own
     releaseAt(p) { for (let k = 0; k < 3; k++) release(p.x + (Math.random() - 0.5) * 2, p.z + (Math.random() - 0.5) * 2, k * 0.35); },
     // n lanterns at once; past > 0 back-dates them so the sky is already full at every height
-    burst(n, past = 0) { for (let k = 0; k < n; k++) release(area.x0 + Math.random() * (area.x1 - area.x0), area.z0 + Math.random() * (area.z1 - area.z0), past ? -Math.random() * past : Math.random() * 6); },
+    // (all at once: one upload of the whole buffer, not hundreds of little ones, which stalled a frame on phones)
+    burst(n, past = 0) {
+      batching = true;
+      for (let k = 0; k < n; k++) release(area.x0 + Math.random() * (area.x1 - area.x0), area.z0 + Math.random() * (area.z1 - area.z0), past ? -Math.random() * past : Math.random() * 6);
+      batching = false;
+      geo.attributes.position.clearUpdateRanges(); geo.attributes.aSeed.clearUpdateRanges();
+    },
     setRate(r) { rate = r; },          // lanterns per second, released on their own across the bay
     update(t, dt, camera, renderer) {
       now = t;

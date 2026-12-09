@@ -2,7 +2,7 @@
 // planted as vertical gardens and uplit purple at night, flared canopies of ribs and rings strung with lights
 // that slowly change colour, and the OCBC Skyway hung from the trunks 22 m up.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeVertices, mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MAP } from './osmcity.js';
 
 const LAND_Y = 0.75;
@@ -150,7 +150,8 @@ function supertree(H, R, mats) {
   const leafGeo=new THREE.BufferGeometry();
   leafGeo.setAttribute('position',new THREE.Float32BufferAttribute(leaves,3));
   leafGeo.setAttribute('color',new THREE.Float32BufferAttribute(foliage,3));
-  g.add(new THREE.Mesh(leafGeo,mats.leaf));
+  // shared corners indexed: the same leaves and colours, a third fewer vertices for the GPU to transform (twice a frame, with the bay's reflection)
+  g.add(new THREE.Mesh(mergeVertices(leafGeo, 1e-6),mats.leaf));
   const bed = new THREE.CylinderGeometry(bedRadius,bedRadius+.025,.11,48);
   bed.translate(0,.055,0);
   g.add(new THREE.Mesh(bed,new THREE.MeshStandardMaterial({color:'#4c4538',roughness:.86,emissive:'#27231b'})));

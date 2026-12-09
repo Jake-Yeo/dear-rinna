@@ -15,6 +15,8 @@ import { BAY } from './shore.js';
 import { createGallery } from './gallery.js';
 import { createKueh, RAINBOW } from './kueh.js';
 import { createAudio } from './audio.js';
+import { merlionLoaded } from './merlion.js';
+import { surfacesLoaded } from './surfaces.js';
 
 const $ = id => document.getElementById(id);
 const clean = s => String(s ?? '').replace(/^\s*✏️\s*/u, '');
@@ -24,6 +26,8 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // The bay's pixel-art grid stays the same on every device.
 const QS = new URLSearchParams(location.search);
+// note which vertex buffers have gone up to the GPU (see releaseCpuCopies)
+THREE.BufferAttribute.prototype.onUploadCallback = function () { this.__onGpu = true; };
 // a reload always starts from the opening, not wherever the browser last left the page
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 if (!QS.get('ch')) scrollTo(0, 0);
@@ -63,15 +67,22 @@ function applyQuality() {
   const factor = .28 + .30 * quality;
   mirror.setSize(Math.max(256,Math.round(w*factor)),Math.max(256,Math.round(h*factor)));
 }
-let perfT = 0, perfN = 0, perfGood = 0, perfWait = 4;
+// Each change of resolution re-allocates every render target (a hitch of its own), so it changes rarely: it only
+// starts judging once the warm-up is done, steps up only after a long run of spare time, and if a step up has
+// to be taken back it stops trying (no see-sawing between two sizes, which felt like recurring lag spikes).
+let perfT = 0, perfN = 0, perfGood = 0, perfWait = Infinity, lastUp = -1e9, upsLocked = false, perfClock = 0;
 function watchPerformance(rawDt) {
   if (document.hidden || rawDt > 0.25) return;   // ignore hiccups from switching apps
+  perfClock += rawDt;
   if ((perfWait -= rawDt) > 0) return;          // let everything load and settle first
   perfT += rawDt; perfN++;
   if (perfT < 2) return;
   const fps = perfN / perfT; perfT = 0; perfN = 0;
-  if (fps < 38 && quality > Q_MIN + 0.01) { quality = Math.max(Q_MIN, quality - 0.1); applyQuality(); perfGood = 0; perfWait = 1.5; }
-  else if (fps > 56 && quality < 1) { if (++perfGood >= 3) { quality = Math.min(1, quality + 0.05); applyQuality(); perfGood = 0; perfWait = 1.5; } }
+  if (fps < 38 && quality > Q_MIN + 0.01) {
+    if (perfClock - lastUp < 15) upsLocked = true;
+    quality = Math.max(Q_MIN, quality - 0.1); applyQuality(); perfGood = 0; perfWait = 1.5;
+  }
+  else if (fps > 56 && quality < 1 && !upsLocked) { if (++perfGood >= 5) { quality = Math.min(1, quality + 0.05); applyQuality(); perfGood = 0; perfWait = 1.5; lastUp = perfClock; } }
   else perfGood = 0;
 }
 const initialSize = size();
@@ -100,7 +111,7 @@ if (!PIXEL) {
     m.map = dot; m.transparent = true; m.depthWrite = false; m.alphaTest = 0.01; m.userData.soft = true; m.needsUpdate = true;
   });
   soften(scene);
-  setTimeout(() => soften(scene), 4000);   // and the models that arrive later
+  window.__soften = soften;   // and again once the models that arrive later are in (warmUp)
 }
 // which things cast and catch the moon's shadows: solid things; not the sky, water, glass domes, lights or lines
 function castShadows() {
@@ -115,8 +126,100 @@ function castShadows() {
 castShadows();
 // once the models are in: shadows, and the real city captured for reflections
 const settle = () => { castShadows(); try { if (!PIXEL) bay.captureCity(); } catch (e) { console.warn('city capture', e); } };
-setTimeout(settle, 5000);
-setTimeout(settle, 12000);
+// Everything that costs a one-off stall (shaders compiling, textures going up to the GPU, the shadow map, the
+// city's reflection capture, building the kueh) is done here, while the opening screen is still up, so none of
+// it lands as a hitch in the middle of the flight. "Open" is offered once it's done.
+const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
+const loadsSettled = () => surfacesLoaded();
+function uploadTextures(root) {
+  const seen = new Set();
+  root.traverse(o => {
+    const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    for (const m of ms) for (const k in m) {
+      const v = m[k];
+      if (v && v.isTexture && !v.isRenderTargetTexture && !seen.has(v) && (v.image || v.isDataTexture)) { seen.add(v); try { renderer.initTexture(v); } catch (e) {} }
+    }
+    if (ms[0]?.uniforms) for (const u of Object.values(ms[0].uniforms)) {
+      const v = u?.value;
+      if (v && v.isTexture && !v.isRenderTargetTexture && !seen.has(v) && v.image) { seen.add(v); try { renderer.initTexture(v); } catch (e) {} }
+    }
+  });
+}
+async function compileAll(root, cam) {
+  try { if (renderer.compileAsync) await renderer.compileAsync(root, cam); else renderer.compile(root, cam); }
+  catch (e) { try { renderer.compile(root, cam); } catch (e2) {} }
+}
+// Once the city is on the GPU, the browser's own copies of its biggest pieces (the vertex arrays of the large
+// static meshes, and the pictures and painted canvases behind the textures) are only dead weight: on an iPhone
+// they count against the same memory as the GPU's, and too much gets the page closed. Let them go. Anything that
+// changes later (instances, particles, the gallery, the kueh) is left alone.
+let released = false;
+function releaseCpuCopies(root) {
+  const geos = new Set(), texs = new Set();
+  root.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.morphTargetInfluences || o.userData.keepCpu) return;
+    if (o.geometry) geos.add(o.geometry);
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of ms) {
+      if (!m) continue;
+      for (const k in m) if (m[k] && m[k].isTexture) texs.add(m[k]);
+      if (m.uniforms) for (const u of Object.values(m.uniforms)) if (u && u.value && u.value.isTexture) texs.add(u.value);
+    }
+  });
+  const gallerySet = new Set(gallery ? gallery.meshes.map(m => m.geometry) : []);
+  const props = renderer.properties;
+  let freed = 0;
+  for (const g of geos) {
+    if (gallerySet.has(g)) continue;
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    if (!g.boundingBox) g.computeBoundingBox();
+    const attrs = [...Object.values(g.attributes), g.index].filter(Boolean);
+    for (const a of attrs) {
+      if (a.isInterleavedBufferAttribute || a.isInstancedBufferAttribute || a.usage !== THREE.StaticDrawUsage || !a.array || a.array.byteLength < 262144) continue;
+      if (a.version !== 0) continue;   // something has written to it since it was made: it may change again
+      freed += a.array.byteLength;
+      if (a.__onGpu) a.array = null;
+      else a.onUploadCallback = function () { this.__onGpu = true; this.array = null; };   // (once it is drawn)
+    }
+  }
+  for (const t of texs) {
+    if (t.isRenderTargetTexture || t.isDataTexture || t.isCubeTexture || t.isVideoTexture || t.version > 1) continue;
+    const img = t.image;
+    if (!img || !(img.width * img.height >= 512 * 512)) continue;
+    if (!props.get(t).__webglTexture) continue;   // never went up to the GPU: keep it
+    const stub = { width: img.width, height: img.height };
+    if (img.getContext && !img.isConnected) { freed += img.width * img.height * 4; img.width = img.height = 0; }
+    else if (img instanceof ImageBitmap) { freed += img.width * img.height * 4; img.close(); }
+    else if (img instanceof HTMLImageElement) freed += img.width * img.height * 4;
+    else continue;
+    t.source.data = stub;
+  }
+  released = true;
+  return freed;
+}
+let warmed = null;
+function warmUp() {
+  if (warmed) return warmed;
+  warmed = (async () => {
+    const photos = loadPhotoManifest();
+    await Promise.race([Promise.all([loadsSettled(), merlionLoaded.catch(() => {}), photos]), new Promise(r => setTimeout(r, 15000))]);
+    await nextFrame();
+    window.__soften?.(scene);
+    settle();
+    await nextFrame();
+    uploadTextures(scene);
+    await compileAll(scene, camera);
+    await nextFrame();
+    // the kueh has its own little renderer: build it now, in a quiet moment, not halfway through the memories,
+    // and draw it once so its meshes and textures are already on the GPU
+    const k = getKueh();
+    if (k) { try { k.update(0.001, 0); } catch (e) {} }
+    await nextFrame();
+    await nextFrame(); await nextFrame();   // (every buffer has now been drawn at least once, so it's on the GPU)
+    if (!QS.has('keepcpu')) { const mb = releaseCpuCopies(scene) / 1e6; if (QS.has('mem')) console.log('released MB', mb.toFixed(0)); }
+  })().catch(e => console.warn('warm up', e));
+  return warmed;
+}
 const fw = createFireworks(scene);
 const lanterns = createLanterns(scene);
 const field = createLanternField(scene, BAY);
@@ -186,7 +289,7 @@ let gallery = null;
 const MEM_PATH = new THREE.CatmullRomCurve3([[-54, 52, 2], [-62, 48, 30], [-60, 46, 64], [-44, 45, 96], [-14, 45, 116], [22, 46, 112], [46, 47, 84], [50, 48, 50], [34, 49, 24], [6, 50, 14], [-14, 48, 12]].map(p => new THREE.Vector3(...p)), false, 'centripetal');
 MEM_PATH.arcLengthDivisions = 800;
 function loadPhotoManifest() {
-  fetch('photos.json', { cache: 'no-cache' })
+  return fetch('photos.json', { cache: 'no-cache' })
     .then(r => r.ok ? r.json() : null)
     .then(m => {
       if (!m?.years?.length) return;
@@ -395,7 +498,7 @@ if (content.notesApi) {
 }
 document.documentElement.style.setProperty('--layers', layers.length); document.documentElement.style.setProperty('--extra', Math.max(0, 9 - layers.length));
 // the kueh gets its own small renderer, made only when it's first needed so it can never hold up the opening
-let kueh = null, kuehFailed = false, kuehValue = 0;
+let kueh = null, kuehFailed = false, kuehValue = 0, kuehSized = false;
 const KUEH_LAYERS = 9, EXTRA_PEEL = 0.45;   // the kueh always has nine layers; the ones without a note take 0.45 of a layer's scroll each
 function getKueh() {
   if (!kueh && !kuehFailed) {
@@ -403,6 +506,14 @@ function getKueh() {
     catch (e) { kuehFailed = true; console.error('kueh', e); }
   }
   return kueh;
+}
+// past the cake for good: give its renderer back (iPhones close the whole page when it holds too much); it is
+// rebuilt on a fresh canvas if she scrolls back up to it
+function dropKueh() {
+  if (!kueh) return;
+  try { kueh.dispose(); } catch (e) {}
+  kueh = null; kuehSized = false;
+  const c = $('kueh'), n = c.cloneNode(false); c.replaceWith(n);
 }
 function sizeKueh() { const c = $('kueh'); if (kueh) kueh.resize(c.clientWidth || 300, c.clientHeight || 300); }
 addEventListener('resize', sizeKueh);
@@ -474,10 +585,17 @@ function updateLetter(p, appear = 1) {
   angbao.style.opacity = String((1 - lift) * appear);
   angbao.style.transform = `translateY(${lift * 40}px) scale(${1 - lift * 0.15})`;
   letter.style.opacity = String(lift);
+  // hidden outright while invisible: its frosted-glass blur would otherwise be redone over the moving scene every frame
+  letter.style.visibility = lift > 0 ? 'visible' : 'hidden';
   letter.style.transform = `translateY(${(1 - lift) * 60}px)`;
-  const extra = Math.max(0, letterInner.scrollHeight - letter.clientHeight + 40);
-  letterInner.style.transform = `translateY(${-read * extra}px)`;
+  // measured once (and again on resize), not every frame: reading it straight after the writes above forced a
+  // full page layout each frame
+  if (letterExtra < 0 && lift > 0) letterExtra = Math.max(0, letterInner.scrollHeight - letter.clientHeight + 40);
+  letterInner.style.transform = `translateY(${-read * Math.max(0, letterExtra)}px)`;
 }
+let letterExtra = -1;
+addEventListener('resize', () => { letterExtra = -1; });
+document.fonts?.ready.then(() => { letterExtra = -1; });   // the real fonts set the letter's length
 
 // ---------- the flight: scroll position → where the camera is in Marina Bay ----------
 // Each chapter has its own path. Entering a chapter, the camera flies from where the last one
@@ -670,9 +788,10 @@ function frame() {
         $('memCap').style.opacity = String(smooth(-0.5, -0.1, f) * (1 - smooth(gallery.count - 0.5, gallery.count - 0.1, f)));
       }
     }
-    if (id === 'ch-memories' && p > 0.5 && !kueh) getKueh();   // set the kueh up well before it's needed
-    if (id === 'ch-layers' || (id === 'ch-memories' && p > 0.9)) { const k = getKueh(); if (k) { try { k.update(dt, t); } catch (e) { kuehFailed = true; kueh = null; console.error(e); } } }
+    if (id === 'ch-memories' && p > 0.5 && !kuehSized) { kuehSized = true; getKueh(); sizeKueh(); }   // (built during the warm-up; sized here, once its card is laid out)
+    if (id === 'ch-layers' || (id === 'ch-memories' && p > 0.9)) { const k = getKueh(); if (k && !kuehSized) { kuehSized = true; sizeKueh(); } if (k) { try { k.update(dt, t); } catch (e) { kuehFailed = true; kueh = null; console.error(e); } } }
     if (id === 'ch-lanterns') $('lanHint').style.opacity = String(1 - smooth(0.22, 0.32, p));   // once we're looking up, there's no water to tap
+    if ((id === 'ch-letter' && p > 0.3) || id === 'ch-finale') dropKueh();
     if (id === 'ch-layers') updateLayers(clamp01((p - 0.12) / 0.88));
     if (id === 'ch-letter') updateLetter(clamp01((p - 0.32) / 0.68), smooth(0.22, 0.31, p));   // the packet appears once we've landed in the grove
     else if (ai < chapters.findIndex(c => c.id === 'ch-letter')) angbao.style.opacity = '0';   // and stays hidden while its section slides into view
@@ -720,9 +839,12 @@ function frame() {
   if (gallery) gallery.render(camera);
   if (!ready && !renderer.getContext().isContextLost()) {
     ready = true;
-    openButton.disabled = false;
-    openButton.textContent = 'Open';
-    loadPhotoManifest();
+    const offer = () => { openButton.disabled = false; openButton.textContent = 'Open'; };
+    const failSafe = setTimeout(offer, 20000);   // never leave her waiting at the gate
+    warmUp().then(() => {
+      clearTimeout(failSafe); offer();
+      perfWait = 2;   // now the frame rate means something
+    });
     if (QS.get('ch')) setTimeout(() => { const c = $(QS.get('ch')); if (c) scrollTo(0, c.offsetTop + (Number(QS.get('p') || 0) * (c.offsetHeight - innerHeight))); }, 400);
   }
 }
@@ -749,6 +871,8 @@ canvas.addEventListener('webglcontextlost', event => {
   bay.releaseEnvironment();
 });
 canvas.addEventListener('webglcontextrestored', () => {
+  // the browser's copies of the city were let go once it was on the GPU, so a lost GPU means starting the page afresh
+  if (released) { location.reload(); return; }
   contextLost = false;
   // The reflection and composer targets are recreated by Three. The baked sky needs a fresh render.
   needsEnvironment = true;

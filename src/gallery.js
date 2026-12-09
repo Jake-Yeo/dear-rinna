@@ -13,6 +13,7 @@ export function createGallery(renderer, manifest, path, { spacingBack = 10 } = {
   const back = spacingBack / L;                  // how far before a photo the camera stands to look at it
   const at = i => (i + 2) / (N + 2.6);           // where along the path each photo hangs
   const loader = new THREE.TextureLoader();
+  const warmCam = new THREE.PerspectiveCamera(); let photoShaderReady = false;
   const glowTex = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 64;
     const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 2, 32, 32, 32);
@@ -50,9 +51,18 @@ export function createGallery(renderer, manifest, path, { spacingBack = 10 } = {
     const f = frames[i];
     if (!f || f.loaded) return;
     f.loaded = true;
-    loader.load(f.src, t => { t.colorSpace = THREE.SRGBColorSpace; f.photoMat.map = t; f.photoMat.color.set('#ffffff'); f.photoMat.needsUpdate = true; });
+    loader.load(f.src, t => {
+      // decode the picture off the main thread first, then send it to the GPU straight away, so showing it
+      // later costs nothing (otherwise the decode and upload land in the middle of a frame as a hitch)
+      const img = t.image;
+      Promise.resolve(img && img.decode ? img.decode() : null).catch(() => {}).then(() => {
+        t.colorSpace = THREE.SRGBColorSpace; f.photoMat.map = t; f.photoMat.color.set('#ffffff'); f.photoMat.needsUpdate = true;
+        try { renderer.initTexture(t); if (!photoShaderReady) { photoShaderReady = true; (renderer.compileAsync ? renderer.compileAsync(f.g, warmCam) : Promise.resolve(renderer.compile(f.g, warmCam))).catch(() => {}); } } catch (e) {}
+      });
+    });
   }
   for (let i = 0; i < Math.min(4, N); i++) load(i);
+  try { (renderer.compileAsync ? renderer.compileAsync(scene, warmCam) : Promise.resolve(renderer.compile(scene, warmCam))).catch(() => {}); renderer.initTexture(glowTex); } catch (e) {}
 
   const tmp = new THREE.Vector3();
   return {

@@ -305,6 +305,16 @@ export function createKueh(canvas, { peelable = 5, top = [] } = {}) {
   return {
     // value: how many layers are peeled, continuously (k → k+1 peels layer k off and floats it away)
     set(value) { target = value; },
+    // let its renderer go entirely (its GPU memory and its WebGL context) once she has moved on past it
+    dispose() {
+      scene.traverse(o => {
+        if (o.geometry) o.geometry.dispose();
+        const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+        for (const m of ms) { for (const k in m) if (m[k] && m[k].isTexture) m[k].dispose(); m.dispose(); }
+      });
+      if (scene.environment) scene.environment.dispose();
+      renderer.dispose(); renderer.forceContextLoss();
+    },
     resize(w, h) {
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * 0.55);   // a touch chunky, to sit with the pixel-art bay
       renderer.setSize(w, h, false);

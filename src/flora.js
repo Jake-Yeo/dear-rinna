@@ -283,7 +283,7 @@ export function lamps(list, { h = 1.4, color = '#ffd9a0' } = {}) {
   const base = new THREE.CylinderGeometry(0.06, 0.075, 0.12, 10); base.translate(0, 0.06, 0);
   const cap = new THREE.ConeGeometry(0.1, 0.07, 10); cap.translate(0, h + 0.2, 0);
   const frame = mergeGeometries([post, base, cap]);
-  const globe = new THREE.SphereGeometry(0.075, 14, 10); globe.scale(1, 1.25, 1); globe.translate(0, h + 0.09, 0);
+  const globe = new THREE.SphereGeometry(0.075, 12, 8);   // (a few pixels across even up close: 12×8 is just as round) globe.scale(1, 1.25, 1); globe.translate(0, h + 0.09, 0);
   const posts = new THREE.InstancedMesh(frame, new THREE.MeshStandardMaterial({ color: '#25272c', metalness: 0.7, roughness: 0.45 }), list.length);
   const globes = new THREE.InstancedMesh(globe, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.6) }), list.length);
   const m = new THREE.Matrix4();
