@@ -53,10 +53,10 @@
 </head>
 <body>
 <main id="app">
-  <p class="eyebrow">Mom's birthday</p>
+  <p class="eyebrow"><span class="her">Mom</span>'s birthday</p>
   <h1 id="hello">One moment…</h1>
   <div id="body" hidden>
-    <p class="lead">Write a note for Mom. It becomes one layer of the kueh lapis on her birthday site, and she peels the layers off one by one to read them.</p>
+    <p class="lead">Write a note for <span class="her">Mom</span>. It becomes one layer of the kueh lapis on her birthday site, and she peels the layers off one by one to read them.</p>
     <div class="layer"><span class="swatch"></span><span id="layerName"></span></div>
     <textarea id="text" maxlength="1500" placeholder="Dear Mom,"></textarea>
     <div class="row"><span id="status">&nbsp;</span><button id="save" disabled>Save</button></div>
@@ -86,6 +86,7 @@
   const API = '__NOTES_API__';
   const DEFAULT_LETTER = __DEFAULT_LETTER__;
   const COLORS = ['#c8183a', '#ef6a24', '#f4bf2a', '#4fae45', '#1d98d2', '#3e57c0', '#8e4cc2', '#ee6fa4', '#f3ecdc'];
+  const CALLS_HER = { steven: 'Rinna', viq: 'Rinna' };   // what each person calls her, if not Mom
   const LAYER_NAMES = ['red', 'orange', 'yellow', 'green', 'blue', 'indigo', 'purple', 'pink', 'white'];
   const openedHash = location.hash, key = decodeURIComponent(openedHash.slice(1));
   // Opening a different link in the same tab only changes the part after '#', which doesn't reload the
@@ -139,6 +140,11 @@
     // their layer's colour, from their place in the order
     const i = Math.max(0, me.index || 0);
     document.documentElement.style.setProperty('--c', COLORS[i % COLORS.length]);
+    // her siblings know her as Rinna; her kids call her Mom
+    const her = CALLS_HER[me.id] || 'Mom';
+    document.querySelectorAll('.her').forEach(el => { el.textContent = her; });
+    $('text').placeholder = 'Dear ' + her + ',';
+    document.title = 'Your note for ' + her;
     $('hello').textContent = 'Hi ' + me.name;
     $('layerName').textContent = 'Your layer is the ' + LAYER_NAMES[i % LAYER_NAMES.length] + ' one.';
     $('from').textContent = 'From ' + me.name;

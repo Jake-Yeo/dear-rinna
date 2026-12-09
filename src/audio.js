@@ -194,8 +194,23 @@ export function createAudio() {
       if (ctx.currentTime > nextHorn) { horn(); nextHorn = ctx.currentTime + 50 + Math.random() * 70; }
     },
     suspend() { ctx?.suspend(); },
-    resume() { return started && ctx ? ctx.resume() : Promise.resolve(); },
+    // Bring the sound back after the phone paused it (locking the screen, switching apps, a call).
+    //   kick: it says it's running but its clock has frozen, as iPhones do after the screen locks: stop and start it.
+    //   And if the phone shut the sound engine down altogether, make a new one and carry on from the same place in the song.
+    resume(kick = false) {
+      if (!started || !ctx) return Promise.resolve();
+      if (ctx.state === 'closed') {
+        build();
+        songStart = ctx.currentTime + 0.3 - MOON_NOTES[noteIndex][0];   // the new engine's clock starts again from zero
+        nextHorn = ctx.currentTime + 30;
+        set(master.gain, muted ? 0 : 0.9, 0.5);
+        return ctx.resume ? ctx.resume() : Promise.resolve();
+      }
+      if (kick && ctx.state === 'running') ctx.suspend();
+      return ctx.resume();
+    },
     // false when the phone has paused the sound and won't restart it without a tap
     get running() { return !ctx || ctx.state === 'running'; },
+    get time() { return ctx ? ctx.currentTime : 0; },
   };
 }

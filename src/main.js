@@ -220,13 +220,16 @@ function updateSoundBtn() { const b = $('soundBtn'); b.classList.toggle('off', a
 $('soundBtn').addEventListener('click', () => { playbackSession(); if (!audio.started) audio.start(); else audio.toggle(); updateSoundBtn(); });
 // Phones pause sound when she switches away (or a call comes in), and only let it start again from a tap.
 // So any tap or touch brings it back.
-const wakeAudio = () => { if (audio.started) Promise.resolve(audio.resume()).catch(() => {}); };
+const wakeAudio = () => { if (audio.started) Promise.resolve(audio.resume(frozenFor > 0.3)).catch(() => {}); };
 // Phones (iPhones especially) won't let the music start again when she comes back to the page until she
 // taps; scrolling doesn't count. If it's stuck like that, show a small "Tap for music" note by the sound button.
 const soundTap = $('soundTap');
-let stuckFor = 0;
+let stuckFor = 0, frozenFor = 0, lastAudioT = -1;
 function checkSound(dt) {
-  const stuck = started && audio.started && !audio.muted && !document.hidden && !audio.running;
+  const live = started && audio.started && !audio.muted && !document.hidden;
+  // after the screen locks, an iPhone can leave the sound "running" with its clock stopped: silent, but not paused
+  if (live && audio.running) { const at = audio.time; frozenFor = at === lastAudioT ? frozenFor + dt : 0; lastAudioT = at; } else frozenFor = 0;
+  const stuck = live && (!audio.running || frozenFor > 0.6);
   stuckFor = stuck ? stuckFor + dt : 0;
   const show = stuckFor > 0.8;
   if (soundTap.hidden === show) soundTap.hidden = !show;
@@ -613,7 +616,12 @@ function syncAnimation() {
   lastNow = performance.now();
   renderer.setAnimationLoop(pageActive && !document.hidden && !contextLost ? frame : null);
 }
-document.addEventListener('visibilitychange', () => { syncAnimation(); if (document.hidden) audio.suspend(); else audio.resume(); });
+document.addEventListener('visibilitychange', () => {
+  syncAnimation();
+  if (document.hidden) { audio.suspend(); return; }
+  // coming back (screen unlocked, back from another app): the phone may still be holding the sound for a moment, so try a few times
+  for (const ms of [0, 400, 1200, 2500]) setTimeout(() => { if (!document.hidden) Promise.resolve(audio.resume()).catch(() => {}); }, ms);
+});
 addEventListener('pagehide', () => { pageActive = false; syncAnimation(); audio.suspend(); });
 // Coming back to the page from the browser's history (or reopening the link in the same tab) brings back the
 // old, already-opened page with its sound stopped. Start fresh instead, from the "Dear Rinna" screen.
