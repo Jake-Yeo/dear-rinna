@@ -48,6 +48,14 @@
   .clash { margin: 14px 0 0; padding: 14px 16px; border-radius: 14px; background: rgba(216, 52, 58, .18); border: 1px solid rgba(255, 140, 140, .35); font-size: 14px; }
   .clash .btns { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
   .clash button.ghost { background: transparent; color: var(--ink); border: 1px solid rgba(255, 246, 234, .4); }
+  .hist { margin-top: 28px; padding: 14px 16px; border-radius: 14px; background: rgba(5, 8, 22, .45); border: 1px solid rgba(255, 220, 170, .14); }
+  .hist summary { cursor: pointer; font-weight: 700; color: var(--ink); }
+  .hist .sub { margin: 8px 0 0; font-size: 13px; color: var(--soft); }
+  .hist ol { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 12px; }
+  .hist li { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid rgba(255, 220, 170, .12); }
+  .hist .when { font-size: 12px; font-weight: 700; color: var(--gold); }
+  .hist .snip { font-size: 14px; color: var(--soft); white-space: pre-line; overflow-wrap: anywhere; }
+  .hist button { justify-self: start; padding: 8px 16px; font-size: 13px; background: transparent; color: var(--ink); border: 1px solid rgba(255, 246, 234, .4); }
   .msg { padding: 18px; border-radius: 14px; background: rgba(5, 8, 22, .6); color: var(--soft); }
 </style>
 </head>
@@ -79,6 +87,12 @@
     <div class="paper" id="lgPreview"></div>
     <p class="note">This link is shared by the family. Please keep it within the family.</p>
   </div>
+  <details class="hist" id="hist" hidden>
+    <summary>Earlier versions</summary>
+    <p class="sub">Every time this is changed, the version before is kept here, so nothing is ever lost.</p>
+    <p class="sub" id="histEmpty" hidden>No earlier versions yet.</p>
+    <ol id="histList"></ol>
+  </details>
   <p class="msg" id="err" hidden></p>
 </main>
 <script>
@@ -116,12 +130,12 @@
   }
   function setStatus(t) { $('status').textContent = t; }
   function dirty() { return $('text').value !== saved; }
-  async function save() {
+  async function save(keepOld) {
     if (saving || !dirty()) return;
     saving = true; $('save').disabled = true; setStatus('Saving…');
     const value = $('text').value;
     try {
-      const r = await call('PUT', { message: value });
+      const r = await call('PUT', { message: value, keep: keepOld === true });
       saved = r.message;
       setStatus('Saved ' + new Date(r.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
     } catch (e) { setStatus('Couldn’t save, check your connection and try again'); }
@@ -155,9 +169,41 @@
     $('text').addEventListener('input', () => { $('preview').textContent = $('text').value; $('save').disabled = !dirty(); setStatus('Not saved yet'); schedule(); });
     $('save').addEventListener('click', save);
     flush = save;
+    showHistory(v => { $('text').value = v.message || ''; $('preview').textContent = $('text').value; $('save').disabled = !dirty(); save(true); });
     addEventListener('beforeunload', e => { if (dirty()) { save(); e.preventDefault(); e.returnValue = ''; } });
     document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
   })();
+
+  // ── earlier versions: whenever a note or the letter is changed, the notes service keeps the version before ──
+  function showHistory(restore) {
+    const box = $('hist');
+    box.hidden = false;
+    box.addEventListener('toggle', async () => {
+      if (!box.open) return;
+      const list = $('histList');
+      list.replaceChildren();
+      try {
+        const r = await fetch(API + '/me/history', { headers: { Authorization: 'Bearer ' + key }, cache: 'no-store' });
+        if (!r.ok) throw new Error();
+        const { versions } = await r.json();
+        $('histEmpty').hidden = versions.length > 0;
+        for (const v of versions) {
+          const li = document.createElement('li');
+          const when = document.createElement('span'); when.className = 'when';
+          when.textContent = 'Saved ' + new Date(v.updatedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+          const text = v.message ?? [v.greeting, v.body, v.signoff, v.signature].filter(Boolean).join('\n');
+          const snip = document.createElement('span'); snip.className = 'snip';
+          snip.textContent = text ? (text.length > 220 ? text.slice(0, 220) + '…' : text) : '(empty)';
+          const b = document.createElement('button'); b.textContent = 'Bring this version back';
+          b.addEventListener('click', () => {
+            if (!confirm('Bring back the version saved ' + when.textContent.slice(6) + '? What\u2019s there now will be kept in this list too.')) return;
+            restore(v); box.open = false; scrollTo({ top: 0, behavior: 'smooth' });
+          });
+          li.append(when, snip, b); list.append(li);
+        }
+      } catch (e) { $('histEmpty').hidden = false; $('histEmpty').textContent = 'Couldn\u2019t load earlier versions. Check your connection and try again.'; }
+    });
+  }
 
   // ── the family letter ─────────────────────────────────────────────────────
   function letterMode(cur) {
@@ -180,11 +226,11 @@
       v.body.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).forEach(x => add(x));
       const sig = add(v.signoff, 'sig'); sig.append(document.createElement('br')); const em = document.createElement('em'); em.textContent = v.signature; sig.append(em);
     }
-    async function save(force) {
+    async function save(force, keepOld) {
       if (busy || (!changed() && !force)) return;
       busy = true; $('lgSave').disabled = true; st('Saving…');
       try {
-        const r = await fetch(API + '/me', { method: 'PUT', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...vals(), base: force ? '*' : base }) });
+        const r = await fetch(API + '/me', { method: 'PUT', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...vals(), base: force ? '*' : base, keep: keepOld === true }) });
         const d = await r.json();
         if (r.status === 409) { theirs = d; paused = true; $('clash').hidden = false; st('Not saved: someone else changed it'); }
         else if (!r.ok) throw new Error();
@@ -201,6 +247,7 @@
     });
     $('keepMine').addEventListener('click', () => save(true));
     flush = save;
+    showHistory(v => { for (const k in F) F[k].value = v[k] || ''; preview(); $('lgSave').disabled = !changed(); save(false, true); });
     addEventListener('beforeunload', e => { if (changed()) { save(); e.preventDefault(); e.returnValue = ''; } });
     document.addEventListener('visibilitychange', () => { if (document.hidden && !paused) save(); });
     if (cur.updatedAt) st('Last saved ' + new Date(cur.updatedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
