@@ -66,7 +66,7 @@ export function financialCentre(scale, maps) {
       cell: [0.55, floorH],
       lit,
       warm: 0.21,
-      intensity: 1.05,
+      intensity: 1.4,
       city: true,
       maps,
     });

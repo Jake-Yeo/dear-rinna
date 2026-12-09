@@ -130,38 +130,65 @@ function waveBase() {
     }
     return sh;
   };
-  // the pedestal: dark polished granite with a slim lighter coping
+  // the lamps that light the base (in base space): the ground projectors in front, a cool uplight along each
+  // side as on the real base, and the bay's glow behind
+  const baseLamps = [[0, PEDESTAL_H * 0.4, -1.9, 1.0, 0.92, 0.8, 1.7], [-1.2, PEDESTAL_H * 0.3, -0.2, 0.62, 0.72, 0.95, 1.0], [1.2, PEDESTAL_H * 0.3, -0.2, 0.62, 0.72, 0.95, 1.0], [0, 2, 2.5, 0.12, 0.15, 0.25, 4]];
+  // the pedestal: honed dark granite, speckled, a little lighter where it has weathered at the top edge
   const ped = new THREE.ExtrudeGeometry(outline(1.08, 1.02), { depth: PEDESTAL_H - 0.02, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 2, curveSegments: 4 });
   ped.rotateX(Math.PI / 2); ped.translate(0, PEDESTAL_H - 0.012, 0);
-  const granite = new THREE.MeshStandardMaterial({ color: '#2b2a2c', roughness: 0.38, metalness: 0.05, envMapIntensity: 0.9 });
-  const pm = new THREE.Mesh(ped, granite); pm.receiveShadow = true; g.add(pm);
-  const cope = new THREE.ExtrudeGeometry(outline(1.11, 1.04), { depth: 0.012, bevelEnabled: false, curveSegments: 4 });
-  cope.rotateX(Math.PI / 2); cope.translate(0, PEDESTAL_H + 0.012, 0);
-  g.add(new THREE.Mesh(cope, new THREE.MeshStandardMaterial({ color: '#58544f', roughness: 0.5 })));
-  // the wave: stacked rounded ridges, each a little smaller and set further back, so the crest climbs
-  // away from the bay; between them the deep grooves the floodlights can't reach
-  const ridges = [], RN = 6, rh = WAVE_H / RN;
-  for (let i = 0; i < RN; i++) {
-    const t = i / (RN - 1), s = 1 - 0.13 * t;
-    const geo = new THREE.ExtrudeGeometry(outline(s, 1 - 0.1 * t), { depth: rh * 0.35, bevelEnabled: true, bevelThickness: rh * 0.32, bevelSize: rh * 0.3, bevelSegments: 4, curveSegments: 6 });
-    geo.rotateX(Math.PI / 2);
-    // each ridge tilts up towards the back, so the bands read as a breaking wave, not a cake
-    const pos = geo.attributes.position;
-    for (let k = 0; k < pos.count; k++) {
-      const z = pos.getZ(k);
-      pos.setY(k, pos.getY(k) + PEDESTAL_H + rh * (i + 0.7) + Math.max(0, z) * 0.09 * (1 + t) - Math.max(0, -z) * 0.03);
-      pos.setZ(k, z + t * 0.35 * M);
+  {
+    const p = ped.attributes.position, col = [], c = new THREE.Color();
+    for (let k = 0; k < p.count; k++) {
+      const x = p.getX(k), y = p.getY(k), z = p.getZ(k);
+      const speck = Math.sin(x * 913.1 + z * 377.3) * Math.sin(y * 641.7 + x * 211.9);   // granite grain
+      c.set('#4b4845').multiplyScalar(0.86 + 0.14 * speck + 0.25 * THREE.MathUtils.smoothstep(y, PEDESTAL_H * 0.75, PEDESTAL_H));
+      col.push(c.r, c.g, c.b);
     }
-    geo.deleteAttribute('uv'); geo.deleteAttribute('normal');
-    ridges.push(geo);
+    ped.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   }
-  let wave = mergeGeometries(ridges);
-  wave = mergeVertices(wave, 1e-4); wave.computeVertexNormals();
-  const cement = floodlit(new THREE.MeshStandardMaterial({ color: '#cfc8bb', roughness: 0.8, emissive: '#0b0b0d', envMapIntensity: 0.45 }),
-    // in base space: the ground projectors in front, a cool uplight along each side (as on the real base), the bay glow behind
-    [[0, PEDESTAL_H * 0.4, -1.9, 1.0, 0.92, 0.8, 1.7], [-1.2, PEDESTAL_H, -0.2, 0.62, 0.72, 0.95, 1.0], [1.2, PEDESTAL_H, -0.2, 0.62, 0.72, 0.95, 1.0], [0, 2, 2.5, 0.12, 0.15, 0.25, 4]]);
+  const granite = floodlit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.02, emissive: '#060606', envMapIntensity: 0.35 }), baseLamps);
+  granite.userData.baseSpace = true;
+  const pm = new THREE.Mesh(ped, granite); pm.receiveShadow = true; g.add(pm);
+  // the wave: one sculpted cement mass, its horizontal ridges uneven and wavering around the base, rising
+  // towards the back where the wave crests behind the statue; the grooves between them stay in shadow
+  const NU = 120, NV = 72, RN = 6, verts = [], cols = [], idx = [], cc = new THREE.Color();
+  const radius = (a) => {   // the outline at the foot of the wave, as the pedestal's but a touch inside it
+    const cx = Math.sin(a), cz = -Math.cos(a), half = cz > 0 ? 3.9 * M : 2.6 * M, wide = 2.55 * M * (1 - 0.28 * Math.max(0, cz) ** 2);
+    return [cx * wide * 0.98, cz * half * 0.98, cz];
+  };
+  const surf = (u, v) => {
+    const a = u * Math.PI * 2, [bx, bz, back] = radius(a);
+    const lift = 1 + 0.55 * Math.max(0, back) ** 1.5 - 0.15 * Math.max(0, -back);               // crest climbs behind
+    const waver = 0.06 * Math.sin(a * 3 + v * 4) + 0.04 * Math.sin(a * 7 - v * 2.5);            // bands are not level
+    const band = (v * RN + waver * RN * 0.6) % 1;
+    const bulge = Math.sqrt(Math.max(0, Math.sin(Math.PI * band)));                              // a rounded ridge, a sharp groove
+    const shrink = (1 - 0.2 * v * v) * (1 - 0.06 * (1 - bulge)) + 0.012 * Math.sin(a * 5 + v * 9);
+    const y = PEDESTAL_H + WAVE_H * lift * v + 0.012 * Math.sin(a * 4 + v * 6);
+    return { x: bx * shrink, y, z: bz * shrink + v * 0.3 * M, shade: 0.38 + 0.62 * bulge };
+  };
+  for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
+    const q = surf(i / NU, j / NV);
+    verts.push(q.x, q.y, q.z);
+    cc.set('#d6cfc1').multiplyScalar(q.shade * (0.94 + 0.06 * Math.sin(i * 1.7 + j * 2.3)));
+    cols.push(cc.r, cc.g, cc.b);
+  }
+  for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+    const a0 = j * (NU + 1) + i, a1 = a0 + 1, b0 = a0 + NU + 1, b1 = b0 + 1;
+    idx.push(a0, b0, a1, a1, b0, b1);
+  }
+  // the top: closed over towards a point just behind the statue's feet
+  const topC = verts.length / 3, ring0 = NV * (NU + 1);
+  let tx = 0, ty = 0, tz = 0; for (let i = 0; i < NU; i++) { tx += verts[(ring0 + i) * 3]; ty += verts[(ring0 + i) * 3 + 1]; tz += verts[(ring0 + i) * 3 + 2]; }
+  verts.push(tx / NU, ty / NU + 0.01, tz / NU); cc.set('#d6cfc1'); cols.push(cc.r, cc.g, cc.b);
+  for (let i = 0; i < NU; i++) idx.push(ring0 + i, topC, ring0 + i + 1);
+  const wave = new THREE.BufferGeometry();
+  wave.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  wave.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  wave.setIndex(idx); wave.computeVertexNormals();
+  const cement = floodlit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, emissive: '#0a0a0b', envMapIntensity: 0.4 }), baseLamps);
   cement.userData.baseSpace = true;
   const wm = new THREE.Mesh(wave, cement); wm.castShadow = wm.receiveShadow = true; g.add(wm);
+  g.userData.granite = granite;
   g.userData.cement = cement;
   return g;
 }
@@ -216,7 +243,7 @@ export function makeMerlionPark({ WS = 2.6 } = {}) {
   m.rotation.y = MERLION.rot;
   root.add(m);
   m.updateMatrixWorld(true);
-  base.userData.cement.userData.lampP.forEach(v => v.applyMatrix4(base.matrixWorld));
+  for (const mt of [base.userData.cement, base.userData.granite]) mt.userData.lampP.forEach(v => v.applyMatrix4(base.matrixWorld));
   // Small recessed projectors at the plinth; the bright part is the lens.
   const bezel=new THREE.MeshStandardMaterial({color:'#383a3c',roughness:.62,metalness:.32});
   const lens=new THREE.MeshStandardMaterial({color:'#ead8b9',emissive:'#ffe7c7',emissiveIntensity:1.8});
@@ -239,7 +266,13 @@ export function makeMerlionPark({ WS = 2.6 } = {}) {
         vec2 tile=pavement*vec2(4.,6.);
         tile.x+=.5*mod(floor(tile.y),2.);
         vec2 line=abs(fract(tile+.5)-.5)/max(fwidth(tile),.0001);
-        diffuseColor.rgb *= (.74+.31*texture2D(granite,pavement*2.).g)*mix(.78,1.,smoothstep(0.,1.,min(line.x,line.y)));`);
+        // each slab its own shade of granite, fine grain within it, and dark open joints between slabs
+        vec2 slab=floor(tile);
+        float tone=.84+.24*fract(sin(dot(slab,vec2(12.9898,78.233)))*43758.5453);
+        float grain=.7+.45*texture2D(granite,pavement*2.).g;
+        diffuseColor.rgb *= tone*grain*mix(.42,1.,smoothstep(0.,1.4,min(line.x,line.y)));`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(.38, .62, fract(sin(dot(slab,vec2(39.3,11.7)))*24634.6345));`);
     sh.vertexShader=sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 pavement;')
       .replace('#include <begin_vertex>','#include <begin_vertex>\npavement=position.xz;');
   };
@@ -247,7 +280,7 @@ export function makeMerlionPark({ WS = 2.6 } = {}) {
   paving.name='Merlion Park pedestrian paving'; paving.receiveShadow=true; root.add(paving);
   const steps = [];
   for (let i = 0; i < 4; i++) { const s = new THREE.BoxGeometry(12 - i * 0.6, 0.2, 0.5); s.translate(0, LAND_Y - 0.2 * i - 0.1, -2.7 - i * 0.5); steps.push(s); }
-  const st = new THREE.Mesh(mergeGeometries(steps), new THREE.MeshLambertMaterial({ color: '#9c7468', emissive: '#0b0908' }));
+  const st = new THREE.Mesh(mergeGeometries(steps), new THREE.MeshStandardMaterial({ color: '#8f877b', roughness: .6, emissive: '#070706' }));
   st.position.set(MERLION.x, 0, MERLION.z); st.rotation.y = MERLION.rot; root.add(st);
   // The short stairway and handrails at the landward approach follow way 164881351.
   const [ax,az,bx,bz]=landscape.merlionStairs, dx=bx-ax, dz=bz-az;

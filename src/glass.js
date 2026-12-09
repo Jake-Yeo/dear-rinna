@@ -167,11 +167,14 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
       // continuously their floors run diagonally across the real window grid (a crawling hatch as you move).
       vec2 bayOffset=vec2(vTint*${BAYS}.,fract(vTint*37.)*${FLOORS}.), bayScale=baySize*vec2(.87+.24*vTint,1.);
       vec2 paneCentre=(vec2((floor(bays.x*2.)+.5)*.5,floor(bays.y)+.5)-bayOffset)*bayScale;
-      vec2 samplePos=vec2(paneCentre.x/(7.+vTint*5.),paneCentre.y/(baySize.y*${kind==='hotel'?'44.':'rows[int(index)]'}))+vTint;
-      ${sands ? 'index=floor(vHotelUV.x); samplePos=vec2(fract(vHotelUV.x),vHotelUV.y);' : ''}
+      float storeys=baySize.y*${kind==='hotel'?'44.':'rows[int(index)]'};
+      // the continuous position sets the filter footprint (full sharpness, as before); the pane centre sets what is read
+      vec2 smoothPos=vec2(dot(vGlassWorld.xz,wallRight)/(7.+vTint*5.),vBays.y/storeys)+vTint;
+      vec2 samplePos=vec2(paneCentre.x/(7.+vTint*5.),paneCentre.y/storeys)+vTint;
+      ${sands ? 'index=floor(vHotelUV.x); samplePos=smoothPos=vec2(fract(vHotelUV.x),vHotelUV.y);' : ''}
       vec2 cellUV=vec2(mod(index,sheet.x),floor(index/sheet.x));
       vec2 photoUV=(cellUV+.008+.984*fract(samplePos))/sheet;
-      vec3 facade=textureLod(elevations,photoUV,1.5+log2(1.+distanceToGlass*.02)).rgb;
+      vec3 facade=textureGrad(elevations,photoUV,dFdx(smoothPos)/sheet,dFdy(smoothPos)/sheet).rgb;
       // Measured storey spacing governs every pane even when a source photo is
       // oblique or soft. The photograph assigns tenant occupancy and lamp chromaticity.
       float photoLum=dot(facade,vec3(.2126,.7152,.0722));

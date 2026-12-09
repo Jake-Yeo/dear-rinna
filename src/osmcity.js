@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { facadeMaterial } from './facade.js';
 import { financialCentre, financialTowerAt } from './financial-centre.js';
-import { streetNetwork } from './streets.js';
+import { streetNetwork, inRing } from './streets.js';
 import { terrainMetres } from './relief.js';
 import { cityMaps } from './ground.js';
 import { lauPaSat } from './laupasat.js';
@@ -66,10 +66,10 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
   const M = o => { const m = facadeMaterial({ hMax: 60, city: true, maps, ...o }); anim.push(m); return m; };
   const cellO = [0.62 * WS, 0.8 * WS], cellH = [0.42 * WS, 0.62 * WS];
   const mats = [
-    M({ kind: 'office', cell: cellO, lit: 0.5, warm: 0.25, color: '#0f1726' }),
-    M({ kind: 'office', cell: cellO, lit: 0.3, warm: 0.6, color: '#121a2a', intensity: 0.95 }),
-    M({ kind: 'office', cell: [0.5 * WS, 0.8 * WS], lit: 0.7, warm: 0.15, color: '#14223a', intensity: 1.05 }),
-    M({ kind: 'office', cell: cellO, lit: 0.18, warm: 0.3, color: '#0b111c', intensity: 0.9 }),
+    M({ kind: 'office', cell: cellO, lit: 0.5, warm: 0.25, color: '#0f1726', intensity: 1.35 }),
+    M({ kind: 'office', cell: cellO, lit: 0.3, warm: 0.6, color: '#121a2a', intensity: 1.3 }),
+    M({ kind: 'office', cell: [0.5 * WS, 0.8 * WS], lit: 0.7, warm: 0.15, color: '#14223a', intensity: 1.4 }),
+    M({ kind: 'office', cell: cellO, lit: 0.18, warm: 0.3, color: '#0b111c', intensity: 1.2 }),
     M({ kind: 'hotel', cell: cellH, lit: 0.45, warm: 0.88, color: '#141822', metal: 0.4, rough: 0.5 }),
     M({ kind: 'hotel', cell: cellH, lit: 0.3, warm: 0.75, color: '#161a24', metal: 0.4, rough: 0.5, intensity: 0.9 }),
     // the old colonial buildings along the river and the bay (The Fullerton, Clifford Pier…) are floodlit gold at night
@@ -230,7 +230,25 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
   }
   // the wider city out to the horizon (every building of 8 storeys or more, up to ~13 km away), as plain lit boxes
   // with the same windows: from this far the shape that matters is the skyline
+  // The far list is a coarse box per tall building, and some of them repeat a building the map already has in
+  // detail (the Supreme Court, towers near Raffles Place…): drawn too, they'd stand through it, a building in a
+  // building. Skip any box that sits on mapped footprints.
+  const CELL = 8, footprints = new Map();
+  MAP.b.forEach(([, , , , ring]) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let k = 0; k < ring.length; k += 2) { x0 = Math.min(x0, ring[k]); x1 = Math.max(x1, ring[k]); z0 = Math.min(z0, ring[k + 1]); z1 = Math.max(z1, ring[k + 1]); }
+    for (let gx = Math.floor(x0 / CELL); gx <= Math.floor(x1 / CELL); gx++)
+      for (let gz = Math.floor(z0 / CELL); gz <= Math.floor(z1 / CELL); gz++) {
+        const key = gx + ',' + gz; if (!footprints.has(key)) footprints.set(key, []); footprints.get(key).push(ring);
+      }
+  });
+  const mapped = (x, z) => (footprints.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL)) || []).some(r => inRing(r, x, z));
   (MAP.far || []).forEach(([cx, cz, L, Wd, ang, top, kind], i) => {
+    {
+      const c = Math.cos(ang), sn = Math.sin(ang); let hits = 0;
+      for (const u of [-0.4, 0, 0.4]) for (const v of [-0.4, 0, 0.4]) if (mapped(cx + u * L * c - v * Wd * sn, cz + u * L * sn + v * Wd * c)) hits++;
+      if (hits >= 2) return;
+    }
     // the Esplanade's two durians are modelled (scene.js): the far-city filler must not box them in
     if (Math.hypot(cx + 65, cz - 146) < 4 || Math.hypot(cx + 84.5, cz - 146) < 4) return;
     const seed = (i * 7919) % 997;
