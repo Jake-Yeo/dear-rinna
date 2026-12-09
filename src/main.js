@@ -350,16 +350,18 @@ let READ = [], OVER = [];
 const LONG = 300;   // characters: past this, a slightly smaller size
 function measureNotes() {
   const card = $('msgCard'), win = card.querySelector('.msg-window'), txt = card.querySelector('.msg-text');
-  const keep = [txt.textContent, card.classList.contains('long')];
+  const keep = [txt.textContent, card.classList.contains('long'), card.classList.contains('overflow')];
   READ = []; OVER = [];
   for (const l of layers) {
     card.classList.toggle('long', clean(l.message).length > LONG);
     txt.textContent = clean(l.message);
-    const over = Math.max(0, txt.scrollHeight - win.clientHeight);
+    card.classList.remove('overflow');
+    let over = Math.max(0, txt.scrollHeight - win.clientHeight);
+    if (over > 0) { card.classList.add('overflow'); over = Math.max(0, txt.scrollHeight - win.clientHeight); }   // measured with its padding
     OVER.push(over);
     READ.push(over / (0.4 * innerHeight));   // the words move at about half the speed of the page
   }
-  txt.textContent = keep[0]; card.classList.toggle('long', keep[1]);
+  txt.textContent = keep[0]; card.classList.toggle('long', keep[1]); card.classList.toggle('overflow', keep[2]);
   document.documentElement.style.setProperty('--read', READ.reduce((s, r) => s + r, 0).toFixed(3));
   shownStep = -2;
 }
@@ -678,5 +680,5 @@ canvas.addEventListener('webglcontextrestored', () => {
 
 lanterns.burst(24, 140);   // a few already drifting high over the bay
 if (QS.get('skip')) { pos.copy(layout.hub.pos); look.copy(layout.hub.look); start(); startT -= 10000; }
-window.__bay = { scene, renderer, openLightbox, THREE, routePose, rest: () => ({ restT, viewIdx }) };
+window.__bay = { scene, renderer, openLightbox, THREE, routePose, rest: () => ({ restT, viewIdx }), kuehValue: () => kuehValue };
 syncAnimation();

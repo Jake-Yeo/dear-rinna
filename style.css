@@ -111,6 +111,7 @@ body.scrolled .scroll-hint { opacity: 0; }
 /* long notes: the card stays a fixed size below the kueh, and the words scroll up inside it as she scrolls */
 .msg-window { max-height: calc(40vh - 64px); max-height: calc(40svh - 64px); overflow: hidden; }
 .msg-card.long .msg-text { font-size: 18px; }
+.msg-card.overflow .msg-text { padding: 14px 0 30px; }   /* room above and below, so the first and last lines scroll clear of the fades */
 .msg-card.overflow .msg-window { -webkit-mask-image: linear-gradient(transparent 0, #000 14px, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(transparent 0, #000 14px, #000 calc(100% - 26px), transparent); }
 
 /* the ang bao and letter */

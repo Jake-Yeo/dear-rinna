@@ -257,7 +257,48 @@ export function createKueh(canvas, { peelable = 5, top = [] } = {}) {
     ly.dirty = false;
   }
 
-  let target = 0, t = 0, acc = 0;
+  let target = 0, t = 0, acc = 0, wasBack = false;
+  // Scrolling back up plays each layer's peel in reverse, from a recording made while it peeled, so it lies back
+  // down along exactly the path it came off (running the jelly physics backwards just flaps and snaps).
+  const REC = 48, recs = [];
+  function record(i, local) {
+    const r = recs[i] || (recs[i] = { poses: new Float32Array(REC * pos.length), have: new Uint8Array(REC) });
+    const k = Math.round(local * (REC - 1));
+    r.poses.set(pos, k * pos.length); r.have[k] = 1;
+  }
+  function rewind(i, local, dt) {
+    const r = recs[i], x = local * (REC - 1);
+    let a = -1, b = -1;
+    if (r) {
+      for (let k = Math.floor(x); k >= 0 && a < 0; k--) if (r.have[k]) a = k;
+      for (let k = Math.ceil(x); k < REC && b < 0; k++) if (r.have[k]) b = k;
+    }
+    if (a < 0 && b < 0) {
+      // never seen it peel (she jumped straight here): lay it down like a sheet of paper, far end touching first,
+      // the rest rolling down onto the kueh in a wave towards the corner it was lifted by
+      const peel = Math.min(1, local / 0.75), lift = Math.max(0, (local - 0.75) / 0.25);
+      pos.set(home);
+      for (let i = 0; i < NX; i++) for (let k = 0; k < NZ; k++) {
+        const d = ((NX - 1 - i) / (NX - 1) + (NZ - 1 - k) / (NZ - 1)) / 2;   // 0 at the pinched corner, 1 at the far one
+        const u = Math.max(0, peel * 1.1 - d);                               // how far into the lifted part this bit is
+        const q = ia(i, k) * 3;
+        pos[q] += dX * u * 0.5; pos[q + 2] += dZ * u * 0.5;                  // the lifted part folds back over the kueh
+        pos[q + 1] += 1.5 * u * u + 0.35 * Math.sin(Math.min(1, u * 2) * Math.PI) * peel + lift * lift * 3.4;
+      }
+    } else {
+      if (a < 0) a = b; if (b < 0) b = a;
+      const w = b === a ? 0 : (x - a) / (b - a), A0 = a * pos.length, B0 = b * pos.length;
+      for (let q = 0; q < pos.length; q++) pos[q] = r.poses[A0 + q] + (r.poses[B0 + q] - r.poses[A0 + q]) * w;
+    }
+    prev.set(pos);
+  }
+  function regrip() {   // going forward again from a rewound pose: whatever is lying on the layer below sticks again
+    for (let p = 0; p < NA; p++) {
+      const a3 = p * 3, b3 = (p + NA) * 3;
+      const tn = pos[a3 + 1] - pos[b3 + 1] - glueRest, tx = pos[a3] - pos[b3], tz = pos[a3 + 2] - pos[b3 + 2];
+      glue[p] = tn < 0.03 && tx * tx + tz * tz < 0.004 ? 1 : 0;
+    }
+  }
   setup(0);
   // compile the shaders in the background so the first frame on screen doesn't stall
   if (renderer.compileAsync) renderer.compileAsync(scene, camera).catch(() => {}); else renderer.compile(scene, camera);
@@ -274,20 +315,29 @@ export function createKueh(canvas, { peelable = 5, top = [] } = {}) {
     },
     update(dt, time) {
       dt = Math.min(dt, 1 / 30);
+      // arriving from further down the page (all the notes already read): skip straight to where she is, rather
+      // than whipping every layer off one after another in a blur
+      if (target - t > 2.5) t = Math.floor(target);
       t += (target - t) * (1 - Math.exp(-dt * 5));
       const active = Math.max(0, Math.min(peelable - 1, Math.floor(t)));
       if (active !== A) setup(active);
       const local = Math.min(1, t - active);
       const peel = Math.min(1, Math.max(0, local / 0.75)), lift = Math.max(0, (local - 0.75) / 0.25);
       broke = 0;
-      if (peel <= 0.0005 && lift === 0) {
+      const back = target < t - 0.002;
+      if (back && (peel > 0.0005 || lift > 0)) {
+        rewind(A, local, dt);
+        wasBack = true;
+      } else if (peel <= 0.0005 && lift === 0) {
         // not being peeled: the kueh just sits there, exactly as made
         if (layers[A].dirty || (B >= 0 && layers[B].dirty)) { setup(A); reset(layers[A]); if (B >= 0) reset(layers[B]); }
         acc = 0;
       } else {
+        if (wasBack) { regrip(); wasBack = false; acc = 0; }
         // fixed-size physics steps, so it behaves the same on a slow phone as on a fast laptop
         acc = Math.min(acc + dt, 3 / 60);
         while (acc >= 1 / 60) { step(1 / 60, peel, lift); acc -= 1 / 60; }
+        record(A, local);
       }
       // the whole kueh wobbles like jelly when bits come unstuck, and settles slowly
       swayV += (-80 * sway - 1.6 * swayV) * dt + Math.min(40, broke) * 0.0009 * (Math.random() < 0.5 ? -1 : 1);
