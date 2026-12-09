@@ -90,47 +90,12 @@ function skyParkGeo() {
   return { geo: g, xs };
 }
 
-// ── The Shoppes roof: a run of shallow ribbed shells, high at the back, sloping to the water
-function shell(x0, x1, z0, z1, y0, rise) {
-  const nx = Math.max(12, Math.round((x1 - x0) * 1.4)), nz = 6, pos = [], col = [];
-  const P = (i, k) => {
-    const u = i / nx, v = k / nz;
-    const arch = Math.pow(Math.sin(Math.PI * u), 0.6);
-    return [x0 + (x1 - x0) * u, y0 + rise * arch * (0.55 + 0.45 * (1 - v)) + 0.4 * (1 - v), z0 + (z1 - z0) * v];
-  };
-  // pale grey steel and glass in long ribs, as by night in normal photos (the purple is only for light shows),
-  // with a line of white light along the water edge
-  const ribA = C('#3a3d44'), ribB = C('#2c2f36'), edge = C('#d8dde6');
-  for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) {
-    const c = k === nz - 1 ? edge : i % 2 ? ribA : ribB;
-    const q = [P(i, k), P(i + 1, k), P(i + 1, k + 1), P(i, k + 1)];
-    for (const j of [0, 1, 2, 0, 2, 3]) { pos.push(...q[j]); col.push(c.r, c.g, c.b); }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.computeVertexNormals();
-  return g;
-}
-
-// ── a Crystal Pavilion: faceted glass on the water, lit edges
-function pavilion(w, h, d, skew) {
-  const g = new THREE.BoxGeometry(w, h, d, 1, 1, 1);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    if (p.getY(i) > 0) { p.setY(i, p.getY(i) + (p.getX(i) / w) * skew + (p.getZ(i) / d) * skew * 0.6); p.setX(i, p.getX(i) * 0.82); }
-  }
-  g.translate(0, h / 2, 0);
-  g.computeVertexNormals();
-  return g;
-}
-
 export function makeMBS({ WS = 2.6 } = {}) {
   const g = new THREE.Group();
   const anim = [];
 
   // ── towers
-  const hotel = facadeMaterial({ kind: 'hotel', cell: [W / 12 * WS, H / 55 * WS], lit: 0.56, warm: 0.73, color: '#121925', intensity: 1.15, hMax: 42, metal: 0.65, rough: 0.3 });
+  const hotel = facadeMaterial({ kind: 'hotel', cell: [W / 12 * WS, H / 55 * WS], lit: 0.47, warm: 0.85, color: '#121925', intensity: 1.15, hMax: 42, metal: 0.65, rough: 0.3 });
   anim.push(hotel);
   const tgeos = [], fins = [], edgePts = [];
   const prof = towerProfile(), outer = outerEdge();
@@ -170,7 +135,7 @@ export function makeMBS({ WS = 2.6 } = {}) {
     color: '#879194', roughness: 0.34, metalness: 0.5, emissive: '#42525e', emissiveIntensity: 0.29,
   })));
   g.add(new THREE.Mesh(mergeGeometries(tgeos), hotel));
-  g.add(new THREE.Mesh(mergeGeometries(fins), new THREE.MeshStandardMaterial({ color: '#b9b6ae', roughness: 0.42, metalness: 0.22, emissive: '#8a7765', emissiveIntensity: 0.32 })));
+  g.add(new THREE.Mesh(mergeGeometries(fins), new THREE.MeshStandardMaterial({ color: '#b9b6ae', roughness: 0.42, metalness: 0.22, emissive: '#382c21', emissiveIntensity: 0.14 })));
   const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(edgePts, 3));
   g.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: '#75777c' })));
 
@@ -184,7 +149,7 @@ export function makeMBS({ WS = 2.6 } = {}) {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float underside = 1.-smoothstep(40.3,41.8,vHull.y);
         float spacing = .5+.5*cos(vHull.x*1.3);
-        totalEmissiveRadiance += diffuseColor.rgb * mix(vec3(.31,.32,.35),vec3(.48,.31,.17)*(.65+.35*spacing),underside);`);
+        totalEmissiveRadiance += diffuseColor.rgb * mix(vec3(.035,.037,.045),vec3(.22,.13,.065)*(.16+.84*pow(spacing,3.)),underside);`);
   };
   g.add(new THREE.Mesh(spGeo,hullMetal));
   // LED line under the fascia, and downlights along the belly
@@ -221,7 +186,7 @@ export function makeMBS({ WS = 2.6 } = {}) {
     dg.rotateX(-Math.PI / 2); dg.translate(0, TOP + 0.004, 0);
     const uv = dg.attributes.uv, pp = dg.attributes.position;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, pp.getX(i) / 1.6, pp.getZ(i) / 1.6);   // boards run across the deck
-    g.add(new THREE.Mesh(dg, new THREE.MeshBasicMaterial({ color: '#ffffff', map: t })));
+    g.add(new THREE.Mesh(dg, new THREE.MeshStandardMaterial({ color: '#d7c2a3', map: t, roughness:.69 })));
   }
   // the pool: still, dark water that mirrors the night skyline (a real reflection, drawn only while the camera is up
   // here), with the soft blue of the underwater lights showing through where you look down into it
@@ -396,32 +361,6 @@ export function makeMBS({ WS = 2.6 } = {}) {
   av.setAttribute('position', new THREE.Float32BufferAttribute([X0 + 0.3, TOP + 0.4, ZC, X1 - 0.3, TOP + 0.4, ZC, TOWER_X[0] + 3.8, TOP + 1.75, ZC + 0.2, TOWER_X[2] - 3.4, TOP + 1.75, ZC + 0.2], 3));
   const avPts = new THREE.Points(av, new THREE.PointsMaterial({ color: '#ff2a2a', size: 0.55, transparent: true }));
   g.add(avPts);
-
-  // ── The Shoppes, along the water in front of the towers
-  const mall = facadeMaterial({ kind: 'mall', cell: [0.55 * WS * 0.7, 0.5 * WS * 0.7], lit: 0.9, warm: 1, color: '#1a1d24', intensity: 1.0, hMax: 8 });
-  anim.push(mall);
-  const SH = [[-33, -9], [-9, 13], [13, 34], [34, 60]];   // roof bays, north → south
-  // (the real Shoppes run from the towers right out to the promenade, about 34 units)
-  const SZ0 = 12, SZ1 = 46;
-  const body = new THREE.BoxGeometry(93, 2.4, SZ1 - SZ0); body.translate(13.5, 0.75 + 1.2, (SZ0 + SZ1) / 2);
-  body.setAttribute('bseed', new THREE.Float32BufferAttribute(new Float32Array(body.attributes.position.count).fill(55), 1));
-  g.add(new THREE.Mesh(body, mall));
-  g.add(new THREE.Mesh(mergeGeometries(SH.map(([a, b], i) => shell(a + 0.3, b - 0.3, SZ0, SZ1 + 0.2, 3.1, i === 3 ? 3.2 : 2.5))), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.35, metalness: 0.6, envMapIntensity: 0.8 })));
-  // tensile masts along the roof edge
-  const masts = [];
-  for (let x = -32; x < 60; x += 2.3) masts.push(x, 2.9, SZ1 + 0.6, x, 5.6 + (rnd() < 0.5 ? 0.8 : 0), SZ1 + 0.6);
-  const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.Float32BufferAttribute(masts, 3));
-  g.add(new THREE.LineSegments(mg, new THREE.LineBasicMaterial({ color: '#cfe0f2' })));
-
-  // ── Crystal Pavilions on the water
-  const glass = new THREE.MeshStandardMaterial({ color: '#0b0f1e', metalness: 0.9, roughness: 0.15, emissive: '#26303f', emissiveIntensity: 1, envMapIntensity: 1.4 });
-  const pavLines = new THREE.LineBasicMaterial({ color: '#cfe0f2' });
-  // where they really float, just off the promenade (Crystal Pavilion North, and the Apple store's dome to the south)
-  [[-11.5, 55.2, 6, 2.6, 4, 1.3, 0.25], [32.1, 59, 5, 2.2, 3.6, -1.1, -0.2]].forEach(([x, z, w, h, d, sk, rot]) => {
-    const geo = pavilion(w, h, d, sk);
-    const m = new THREE.Mesh(geo, glass); m.position.set(x, 0, z); m.rotation.y = rot; g.add(m);
-    const l = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), pavLines); l.position.copy(m.position); l.rotation.y = rot; g.add(l);
-  });
 
   g.position.set(0, 0, -12);
   g.userData = { av: avPts, anim };

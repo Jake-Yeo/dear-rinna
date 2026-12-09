@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { streetNetwork } from './streets.js';
+import { streetNetwork, promenadeLamps } from './streets.js';
 import MAP from './data/marina.json';
+import landscape from './data/landscape.json';
 
 // The baked map carries the distant city. Up close the same lamps illuminate curved
 // surfaces and glass with inverse-square falloff. Four reusable lights bound GPU cost.
@@ -23,8 +24,11 @@ export function localLights(scene) {
       3.8,
       5.7,
     );
-  for (let i = 0; i < MAP.lamps.length; i += 2)
-    source(MAP.lamps[i], 2.32, MAP.lamps[i + 1], '#ffe4bd', 2.5, 4.2);
+  for (const [x,z] of promenadeLamps)
+    source(x, 2.32, z, '#ffe4bd', 2.5, 4.2);
+  const [mx,mz] = landscape.merlion;
+  source(mx-1.15,1.05,mz-.70,'#ffe6ca',1.25,3.8);
+  source(mx+.90,1.05,mz-.65,'#d5e3f4',.95,3.6);
   for (const [x, z] of MAP.marks.supertrees) {
     source(x + 0.75, 1.14, z + 0.2, '#d29ac6', 2.6, 4.9);
     source(x - 0.6, 1.02, z - 0.54, '#ab94cc', 1.8, 4.1);

@@ -51,7 +51,7 @@ function roofDetail(mat, style) {
           }
           diffuseColor.rgb *= k * (0.8 + 0.4 * stain) + grit;
         }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n        totalEmissiveRadiance = diffuseColor.rgb * vec3(0.3, 0.28, 0.3) + totalEmissiveRadiance * 0.25;   // lit by the city\'s glow');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n        totalEmissiveRadiance *= 0.035;   // lit by the city\'s glow');
   };
   mat.customProgramCacheKey = () => 'roof' + style;
   return mat;
@@ -86,13 +86,14 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
   const HERITAGE = 6, HERITAGE_ROOF = 8, ROOFS = [9, 10, 11], GARDEN = 12;
   const buf = mats.map(() => ({ p: [], n: [], s: [], t: [], b: [] }));
   const roofOf = (kind, seed) => kind === HERITAGE ? HERITAGE_ROOF : (kind === 4 || kind === 5) && seed % 5 === 0 ? GARDEN : ROOFS[seed % 3];
+  const lobbyFrames = [], lobbyDownlights = [];
   const mech = [], tanks = [], pads = [], roofLights = [];
   const edges = [], crowns = { p: [], n: [], s: [] }, red = [];
 
   // each building is nudged out by its own few millimetres, so the walls of neighbouring map parts that share a
   // line never sit in exactly the same plane (which makes them flicker as the GPU can't tell which is in front)
   const eps = seed => 0.004 + 0.005 * ((seed * 7) % 11);
-  const quad = (B, a, b, y0, y1, seed, top = y1, base = y0, push = eps(seed)) => {
+  const quad = (B, a, b, y0, y1, seed, top = y1, base = y0, push = 0) => {
     let [ax, az] = a, [bx, bz] = b;
     let nx = bz - az, nz = -(bx - ax); const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
     ax += nx * push; az += nz * push; bx += nx * push; bz += nz * push;
@@ -110,7 +111,26 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
     }
     const hs = (holes || []).map(h => { const p = ring(h); if (area(p) > 0) p.reverse(); return p; });
     const y0 = LAND_Y + base - 0.05, y1 = LAND_Y + top;
-    for (const r of [out, ...hs]) for (let i = 0; i < r.length; i++) quad(B, r[i], r[(i + 1) % r.length], y0, y1, seed);
+    // Keep the survey perimeter, including courtyards. On long ground-level
+    // frontages the glazing sits back under a soffit, with stone returns at both ends.
+    for (const r of [out,...hs]) for(let i=0;i<r.length;i++) {
+      const a=r[i], b=r[(i+1)%r.length], dx=b[0]-a[0], dz=b[1]-a[1], len=Math.hypot(dx,dz);
+      const lobby=r===out && kind<6 && base<.1 && top>6 && len>3.5 && Math.hypot(a[0],a[1]-120)<210;
+      if(!lobby){ quad(B,a,b,y0,y1,seed); continue; }
+      const nx=dz/len,nz=-dx/len, offset=.21, h=1.04, yy=y0+h;
+      const p=[a[0]+nx*-offset,a[1]+nz*-offset], q=[b[0]-nx*offset,b[1]-nz*offset];
+      quad(B,a,b,yy,y1,seed,y1,y0);
+      quad(B,p,q,y0,yy,seed,y1,y0);
+      quad(buf[PARAPET],a,p,y0,yy,seed);quad(buf[PARAPET],q,b,y0,yy,seed);
+      const heading=-Math.atan2(dz,dx), cx=(a[0]+b[0])/2, cz=(a[1]+b[1])/2;
+      lobbyFrames.push([cx-nx*.11,yy-.028,cz-nz*.11,len,.065,.24,heading]);
+      const bays=Math.ceil(len/1.52);
+      for(let j=0;j<bays;j++){
+        const t=j/bays;
+        lobbyFrames.push([a[0]+t*dx-nx*.10,y0+h/2,a[1]+t*dz-nz*.10,.10,h,.19,heading]);
+        if((seed+j)%3===0)lobbyDownlights.push([a[0]+(t+.5/bays)*dx-nx*.06,yy-.066,a[1]+(t+.5/bays)*dz-nz*.06,.32,.014,.06,heading]);
+      }
+    }
     // the parapet: outside face, inside face a little in, and a capping line along the top
     if (top > 2.5 && kind !== HERITAGE) {
       const ph = 0.16 + (seed % 3) * 0.05, PB = buf[PARAPET];
@@ -129,7 +149,7 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
     for (let [a, b, c] of tris) {
       const A = all[a], Bv = all[b], C = all[c];
       if ((Bv[1] - A[1]) * (C[0] - A[0]) - (Bv[0] - A[0]) * (C[1] - A[1]) < 0) [b, c] = [c, b];   // wound to face up
-      for (const k of [a, b, c]) { RB.p.push(all[k][0], y1 + eps(seed) * 0.6, all[k][1]); RB.n.push(0, 1, 0); RB.s.push(seed); RB.t.push(y1); RB.b.push(y0); }
+      for (const k of [a, b, c]) { RB.p.push(all[k][0], y1, all[k][1]); RB.n.push(0, 1, 0); RB.s.push(seed); RB.t.push(y1); RB.b.push(y0); }
     }
     // lit edges on the taller buildings, a glowing crown band on some, and red aviation lights up high
     if (top > 9) {
@@ -180,6 +200,15 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
     g.setAttribute('bbase', new THREE.Float32BufferAttribute(B.b, 1));
     root.add(new THREE.Mesh(g, mats[i]));
   });
+  for (const [items,material,name] of [
+    [lobbyFrames,new THREE.MeshStandardMaterial({color:'#a19786',metalness:.34,roughness:.37}),'Recessed lobby columns and soffits'],
+    [lobbyDownlights,new THREE.MeshStandardMaterial({color:'#bba588',emissive:'#ffd4a0',emissiveIntensity:1.35}),'Lobby downlights'],
+  ]){
+    const batch=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),material,items.length);
+    const pose=new THREE.Object3D();
+    items.forEach(([x,y,z,w,h,d,heading],i)=>{pose.position.set(x,y,z);pose.scale.set(w,h,d);pose.rotation.y=heading;pose.updateMatrix();batch.setMatrixAt(i,pose.matrix);});
+    batch.name=name;batch.castShadow=batch.receiveShadow=true;root.add(batch);
+  }
   // rooftop plant, tanks and helipads, merged into a few meshes
   const box = new THREE.BoxGeometry(1, 1, 1), boxes = new THREE.InstancedMesh(box, R('#4a505b', '#2c313b', 1.0), mech.length), mtx = new THREE.Matrix4();
   mech.forEach(([x, y, z, w, h, d], i) => boxes.setMatrixAt(i, mtx.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(w, h, d))));

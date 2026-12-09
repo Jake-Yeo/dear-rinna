@@ -1,3 +1,5 @@
+import landscape from './data/landscape.json';
+import mapData from './data/marina.json';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -131,7 +133,7 @@ const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, 
 // Size the passes in drawing-buffer pixels so resizing allocates each target once.
 composer.setPixelRatio(1);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = PIXEL ? new UnrealBloomPass(renderer.getDrawingBufferSize(bufferSize), 0.4, 0.3, 0.6) : new UnrealBloomPass(renderer.getDrawingBufferSize(bufferSize), 0.27, 0.35, 0.78);
+const bloom = PIXEL ? new UnrealBloomPass(renderer.getDrawingBufferSize(bufferSize), 0.4, 0.3, 0.6) : new UnrealBloomPass(renderer.getDrawingBufferSize(bufferSize), 0.14, 0.33, 1.05);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const PALETTE = [
@@ -200,12 +202,14 @@ let layout = {};
 let routes = null, finViews = [];
 function computeLayout() {
   // The opening view is the classic one from Merlion Park: the Merlion close on the right,
-  // spouting into the bay, Marina Bay Sands across the water. Portrait phones stand a little
-  // further back so the whole SkyPark fits.
-  const a = camera.aspect, back = a < 1 ? 1 : 0;
+  // spouting into the bay, with Marina Bay Sands across the water. The camera
+  // stands on mapped pedestrian way 164881352, between the bridge and the statue.
+  const a = camera.aspect;
+  const [ax,az,bx,bz]=landscape.merlionWalk;
+  const pedestrianView=V(THREE.MathUtils.lerp(ax,bx,.73),.75+1.68/mapData.S,THREE.MathUtils.lerp(az,bz,.73));
   layout = {
     // just behind the Merlion, on its platform at the river mouth, looking across the bay to Marina Bay Sands
-    hub: { pos: V(-10.5 - back * 0.2, 2.8, 151 + back * 1.6), look: a < 1 ? V(-1, 17, -12) : V(-3, 17, -12) },
+    hub: { pos: pedestrianView, look: a < 1 ? V(7.8, 13, -12) : V(2, 14, -12) },
     gate: { pos: V(-40, 9, 96), look: V(0, 24, -12) },
   };
 }
@@ -551,7 +555,7 @@ function buildRoutes() {
     [-6, 22, 62], [-14, 10, 50], [-34, 14, 64],                               // down to the ArtScience Museum, the Flyer behind it
     [-62, 15, 42], [-95.8, 24, 34.2], [-113.9, 26, 44.7],                     // round the face of the Flyer
     [-106, 22, 84], [-84, 15, 120], [-50, 9, 150],                            // home past the Esplanade's durians, MBS ahead across the bay
-    [-26, 5, 158], restPos.clone().add(V(-0.4, 0.5, 1.6)), restPos],         // over the river mouth, to the Merlion
+    [-24, 6, 137], restPos.clone().add(V(-0.4, 0.5, -0.5)), restPos],         // over the river mouth, to the Merlion
   [
     [-6, 29, -12], [3, 8, -91], [3, 9, -90], [-6, 40, -12],
     [-8, 44, -12], [-16, 30, 120], [-34, 22, 110],

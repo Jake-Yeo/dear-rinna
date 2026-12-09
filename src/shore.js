@@ -3,10 +3,10 @@
 import * as THREE from 'three';
 import landscape from './data/landscape.json';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { plantingSpace } from './streets.js';
+import { plantingSpace, inRing, promenadeLamps } from './streets.js';
 import { gardenTerrain } from './landscape.js';
 import { rainTrees, palms, lamps } from './flora.js';
-import { groundMaterial, groundTexture } from './ground.js';
+import { groundMaterial, groundTexture, cityMaps } from './ground.js';
 
 let S = 777;
 const rnd = () => ((S = (S * 16807) % 2147483647) / 2147483647);
@@ -41,28 +41,35 @@ export function createShore(scene) {
   root.add(land);
 
   // ── embankment walls along the real water's edge, catching the promenade light
-  const wallPos = [], wallUv = [], edgeLines = [];
+  const wallPos = [], wallUv = [];
   for (const line of MAP.shore) {
     const p = pairs(line);
     for (let i = 0; i < p.length - 1; i++) {
       const [ax, az] = p[i], [bx, bz] = p[i + 1];
       wallPos.push(ax, -0.4, az, bx, -0.4, bz, bx, LAND_Y, bz, ax, -0.4, az, bx, LAND_Y, bz, ax, LAND_Y, az);
       wallUv.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
-      edgeLines.push(ax, LAND_Y + 0.02, az, bx, LAND_Y + 0.02, bz);
     }
   }
   const wallGeo = new THREE.BufferGeometry();
   wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(wallPos, 3));
   wallGeo.setAttribute('uv', new THREE.Float32BufferAttribute(wallUv, 2));
   wallGeo.computeVertexNormals();
-  root.add(new THREE.Mesh(wallGeo, new THREE.MeshStandardMaterial({ color: '#6d665c', roughness: 0.8, emissive: '#c79a6a', emissiveIntensity: 0.32, side: THREE.DoubleSide })));
-  // a thin bright line where the promenade edge catches the lamps
-  const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(edgeLines, 3));
-  root.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: '#e9c896', transparent: true, opacity: 0.6 })));
+  const quayMat = new THREE.MeshStandardMaterial({color:'#968d80',roughness:.72,side:THREE.DoubleSide});
+  const {light,region}=cityMaps();
+  quayMat.onBeforeCompile=sh=>{
+    sh.uniforms.bankLight={value:light};sh.uniforms.bounds={value:region};
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 bankPos;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nbankPos=position;');
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 bankPos; uniform sampler2D bankLight; uniform vec3 bounds;')
+      .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+        vec3 spill=texture2D(bankLight,(bankPos.xz-bounds.xy)/bounds.z).rgb;
+        reflectedLight.indirectDiffuse+=diffuseColor.rgb*spill*(.65+smoothstep(-.3,.76,bankPos.y));`);
+  };
+  const quay = new THREE.Mesh(wallGeo,quayMat); quay.receiveShadow=true; root.add(quay);
 
   // ── promenade lamps along the water, rain trees set back from it and in the parks, palms along the MBS promenade
   const nearMerlion = (x, z, r) => Math.hypot(x - MERLION.x, z - MERLION.z) < r;
-  root.add(lamps(pairs(MAP.lamps).filter(([x, z]) => !nearMerlion(x, z, 9)).map(([x, z]) => [x, LAND_Y, z])));
+  root.add(lamps(promenadeLamps.map(([x, z]) => [x, LAND_Y, z])));
   const allowed = plantingSpace();
   const terrain = gardenTerrain(allowed, MAP.marks.grove);
   root.add(terrain.mesh);
@@ -71,6 +78,7 @@ export function createShore(scene) {
     const fx = x - MAP.marks.flyer[0], fz = z - MAP.marks.flyer[1];
     const localX = fx * Math.cos(0.7) - fz * Math.sin(0.7), localZ = fx * Math.sin(0.7) + fz * Math.cos(0.7);
     if ((localX / 18) ** 2 + (localZ / 12) ** 2 < 1) continue;
+    if (landscape.museumPonds.some(ring => inRing(ring,x,z))) continue;
     if (!allowed(x, z) || nearMerlion(x, z, 11) || MAP.marks.supertrees.some(([tx,tz]) => Math.hypot(x-tx,z-tz) < 3.4)) continue;
     if (planted.some(t => Math.hypot(t[0] - x, t[2] - z) < 2.7)) continue;
     planted.push([x, terrain.height(x, z), z, R(0.74, 0.99), R(0, Math.PI * 2)]);

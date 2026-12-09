@@ -39,6 +39,12 @@ export function createFireworks(scene, { max = 7000 } = {}) {
 
   let cursor = 0, first = max, end = 0;
   const shells = [];
+  // Light from a burst reaches nearby materials immediately. Keep the same two
+  // light slots between launches so the renderer never recompiles during a volley.
+  const flashes=Array.from({length:2},()=>{
+    const lamp=new THREE.PointLight(0xffffff,0,130,2);
+    lamp.name='Firework illumination';scene.add(lamp);return lamp;
+  });
   const tmpC = new THREE.Color();
   // kinds: 0 = spark, 1 = rising trail, 2 = glitter (twinkles)
   function spawn(x, y, z, vx, vy, vz, c, s, l, k = 0) {
@@ -51,7 +57,11 @@ export function createFireworks(scene, { max = 7000 } = {}) {
     size[i] = s; life[i] = l; maxLife[i] = l; alpha[i] = 1; kind[i] = k;
   }
 
+  const whiteFlash = new THREE.Color(1,1,.95);
   function explode(p, style, palette) {
+    const flash=flashes[0].intensity < flashes[1].intensity ? flashes[0] : flashes[1];
+    flash.position.copy(p);flash.color.set(palette[0]).lerp(whiteFlash,.28);
+    flash.intensity=style==='willow'?690:980;
     const n = style === 'willow' ? 260 : style === 'heart' ? 220 : 200 + (Math.random() * 120 | 0);
     const speed = style === 'willow' ? 9 : 14 + Math.random() * 6;
     for (let i = 0; i < n; i++) {
@@ -85,6 +95,7 @@ export function createFireworks(scene, { max = 7000 } = {}) {
   }
 
   function update(dt, px) {
+    for(const light of flashes) light.intensity=light.intensity>.1 ? light.intensity*Math.exp(-4.9*dt) : 0;
     mat.uniforms.px.value = px;
     for (let s = shells.length - 1; s >= 0; s--) {
       const sh = shells[s];

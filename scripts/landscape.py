@@ -36,6 +36,7 @@ def flat(coords):
     return [round(v, 2) for xy in coords for v in xy]
 
 parks, paths, trees, crossings = [], [], [], []
+merlion_park, statue_position, park_walk, park_stairs = [], [], [], []
 def polygons(geom):
     if geom.geom_type == 'Polygon' and geom.area > 2:
         yield geom
@@ -57,6 +58,14 @@ class Landscape(osmium.SimpleHandler):
                     crossings.append([round(x, 2), round(z, 2), int(zebra)])
 
     def way(self, w):
+        if w.id == 164881352:
+            park_walk[:] = flat([project(n.lon,n.lat) for n in w.nodes])
+        if w.id == 164881351:
+            park_stairs[:] = flat([project(n.lon,n.lat) for n in w.nodes])
+        if w.tags.get('wikidata') == 'Q208760' and w.is_closed() and w.nodes[0].location.valid():
+            statue_position[:] = flat([Polygon([project(n.lon,n.lat) for n in w.nodes]).centroid.coords[0]])
+        if w.tags.get('name') == 'Merlion Park' and w.is_closed() and w.nodes[0].location.valid():
+            merlion_park[:] = flat([project(n.lon, n.lat) for n in w.nodes][:-1])
         hw = w.tags.get('highway')
         if hw not in ('footway', 'path', 'pedestrian', 'cycleway', 'steps') or len(w.nodes) < 2:
             return
@@ -91,6 +100,21 @@ for number in (1, 2, 3):
     name = f'Marina Bay Financial Centre Tower {number}'
     way = next(e for e in elements if e.get('tags', {}).get('name') == name)
     towers.append(flat([project(p['lon'],p['lat']) for p in way['geometry'][:-1]]))
+# The building relation contains separate outlines for the lotus and its entrance canopy.
+# Use the ten fingertip edges of the surveyed lotus outline in their mapped order.
+relation = next(e for e in elements if e.get('tags', {}).get('name') == 'ArtScience Museum')
+outline = next(m for m in relation['members'] if str(m['ref']).endswith('261191086'))
+outline_points = [project(p['lon'], p['lat']) for p in outline['geometry']]
+tips = [(2, 3), (9, 10), (16, 17), (23, 24), (30, 31), (48, 50), (60, 63), (71, 74), (81, 83), (90, 91)]
+entry = next(m for m in relation['members'] if str(m['ref']).endswith('827855854'))
+canopy = flat([project(p['lon'],p['lat']) for p in entry['geometry'][:-1]])
+fingers = [flat([outline_points[a], outline_points[b]]) for a, b in tips]
+ponds = [flat([project(p['lon'], p['lat']) for p in e['geometry'][:-1]]) for e in elements
+         if e['id'] in (620580643, 687668442, 827855855, 827855909)]
+bayfront = {}
+ways = {e['id']:e for e in elements if 'geometry' in e}
+for name,ids in [('shoppes',[1056849315,1056849314,1056849313]),('crystalNorth',[172013197]),('apple',[821764692])]:
+    bayfront[name] = [flat([project(p['lon'],p['lat']) for p in ways[i]['geometry'][:-1]]) for i in ids]
 with open(destination, 'w') as f:
-    json.dump(dict(about='OpenStreetMap contributors, ODbL; BBBike Singapore extract', paths=paths, parks=parks, trees=trees, crossings=crossings, mbfc=towers), f, separators=(',', ':'))
+    json.dump(dict(about='OpenStreetMap contributors, ODbL; BBBike Singapore extract', paths=paths, parks=parks, trees=trees, crossings=crossings, mbfc=towers, museumFingers=fingers, museumPonds=ponds, merlionPark=merlion_park, merlion=statue_position, museumEntrance=canopy, merlionWalk=park_walk, merlionStairs=park_stairs, bayfront=bayfront), f, separators=(',', ':'))
 print(len(paths), 'surface paths;', len(parks), 'greens;', len(trees) // 2, 'mapped trees')

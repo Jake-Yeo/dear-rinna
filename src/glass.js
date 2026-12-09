@@ -79,12 +79,12 @@ function elevation(kind, occupancy, warmth) {
 
 export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
   const mat = new THREE.MeshStandardMaterial({
-    color: '#294353',
-    roughness: 0.19,
-    metalness: 0.52,
+    color: kind === 'hotel' ? '#74818a' : '#647b87',
+    roughness: 0.15,
+    metalness: 0.46,
     emissive: '#ffffff',
     emissiveIntensity: intensity,
-    envMapIntensity: 0.55,
+    envMapIntensity: 1.15,
   });
   const texture = elevation(kind, lit, warm);
   mat.onBeforeCompile = (sh) => {
@@ -92,6 +92,7 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
     sh.uniforms.baySize = { value: new THREE.Vector2(...cell) };
     if (maps) {
       sh.uniforms.street = { value: maps.light };
+      sh.uniforms.buildingField = { value: maps.heights };
       sh.uniforms.region = { value: maps.region };
     }
     sh.vertexShader = sh.vertexShader
@@ -119,8 +120,19 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
         `#include <common>
       varying vec2 vBays; varying vec3 vFace; varying vec3 vGlassWorld; flat varying float vTint;
       uniform sampler2D suites; uniform vec2 baySize;
-      ${maps ? 'uniform sampler2D street; uniform vec3 region;' : ''}
+      ${maps ? 'uniform sampler2D street, buildingField; uniform vec3 region;' : ''}
       ${city ? 'varying float vStreetHeight;' : ''}`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        vec2 bays=vBays/(baySize*vec2(.87+.24*vTint,1.))+vec2(vTint*${BAYS}.,fract(vTint*37.)*${FLOORS}.);
+        vec2 seams=abs(fract(bays+.5)-.5);
+        vec2 fw=max(fwidth(bays),vec2(.002));
+        vec2 pane=smoothstep(vec2(.018,.055)-fw*.4,vec2(.018,.055)+fw*.4,seams);
+        float frame=mix(1.-pane.x*pane.y,.12,smoothstep(.23,.8,max(fw.x,fw.y)));
+        roughnessFactor=mix(.095+.07*vTint,.50,frame);
+        diffuseColor.rgb*=mix(vec3(.84,.96,1.),vec3(.64,.62,.58),frame);`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -136,12 +148,7 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
       vec2 shift = clamp(vec2(dot(viewDir.xz,wallRight),viewDir.y)/max(dot(viewDir,n),.26),-1.5,1.5);
       vec2 behind = uv - shift * vec2(.16/${BAYS}.,.12/${FLOORS}.);
       interior = mix(interior,texture2D(suites,behind).rgb,.43*(1.-smoothstep(8.,45.,distanceToGlass)));
-      float facing = max(dot(n, normalize(vec3(-0.3, 0.33, 0.82))), 0.);
       float grazing = pow(1. - clamp(dot(n, viewDir), 0., 1.), 3.);
-      // A broad sky reflection continues through adjacent rooms. Higher glass sees more
-      // open sky; the lower glass picks up warm light from the neighbouring street.
-      float horizon = smoothstep(0., 25., vGlassWorld.y);
-      vec3 sky = mix(vec3(.014,.018,.023), vec3(.025,.043,.061), horizon);
       ${
         city
           ? `float lobby = (1.-smoothstep(0.91,1.06,vStreetHeight))*smoothstep(.04,.14,vStreetHeight);
@@ -149,9 +156,51 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
       interior=mix(interior,entrance*vec3(1.26,1.03,.81)+vec3(.052,.040,.030),lobby);`
           : ''
       }
-      totalEmissiveRadiance *= side * (interior * (0.75 + 0.29 * vTint) * (1. - 0.35 * grazing)
-        + sky * (0.42 + 0.56 * facing + grazing));
-      ${maps ? 'totalEmissiveRadiance += texture2D(street, (vGlassWorld.xz - region.xy) / region.z).rgb * exp(-max(vStreetHeight, 0.) / 1.8) * side * 0.4;' : ''}`,
+      totalEmissiveRadiance *= side * interior * (.68+.28*vTint)*(1.-.40*grazing);
+      `,
+      );
+    if (maps)
+      sh.fragmentShader = sh.fragmentShader.replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+      // The mapped roof field gives a glass pane a different reflected scene
+      // at street level, above a neighbouring roof, and on the bay-facing side.
+      vec2 outward=normalize(vFace.xz+vec2(.0001));
+      vec2 surfaceUV=(vGlassWorld.xz-region.xy)/region.z;
+      if(side>.01 && all(greaterThan(surfaceUV,vec2(.01))) && all(lessThan(surfaceUV,vec2(.99)))){
+        vec3 from=vGlassWorld+vec3(outward.x,0.,outward.y)*.85;
+        vec3 ray=reflect(-viewDir,n); float prev=0.;
+        vec3 nearRadiance=vec3(0.); float hit=0.;
+        for(int i=0;i<10;i++){
+          float d=1.2+float(i)*.9+float(i*i)*.48;
+          vec3 q=from+ray*d; vec2 uv=(q.xz-region.xy)/region.z;
+          vec3 block=texture2D(buildingField,uv).rgb;
+          if(q.y<.8 || block.r*85.>q.y+.16){
+            float lo=prev,hi=d;
+            for(int j=0;j<3;j++){
+              float mid=(lo+hi)*.5; vec3 m=from+mid*ray;
+              if(m.y<.8 || texture2D(buildingField,(m.xz-region.xy)/region.z).r*85.>m.y+.16)hi=mid;else lo=mid;
+            }
+            q=from+ray*hi; uv=(q.xz-region.xy)/region.z;
+            block=texture2D(buildingField,uv).rgb;
+            if(q.y<.81) nearRadiance=vec3(.010,.012,.014)+texture2D(street,uv).rgb*1.7;
+            else{
+              vec2 mirrored=vec2(dot(q.xz,vec2(.83,.56))/.63,q.y/.78)/vec2(${BAYS}.,${FLOORS}.)+block.gb*7.;
+              nearRadiance=textureLod(suites,mirrored,2.7+hi*.045).rgb*1.25+vec3(.013,.019,.025);
+            }
+            hit=(1.-smoothstep(38.,56.,hi))*(1.-smoothstep(85.,220.,distanceToGlass));
+            break;
+          }
+          prev=d;
+        }
+        float fres=.10+.67*grazing;
+        reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,nearRadiance*fres,hit*(1.-frame*.73));
+        // Warm pavement and cooler glass lobbies return light onto the lower
+        // floors. Sample in front of the wall, where the fixtures actually shine.
+        vec3 spill=texture2D(street,surfaceUV+outward*1.65/region.z).rgb;
+        float baseHeight=max(vStreetHeight,0.);
+        reflectedLight.indirectDiffuse+=diffuseColor.rgb*spill*exp(-baseHeight/2.8)*(1.3+frame);
+      }`,
       );
   };
   mat.customProgramCacheKey = () => 'curtain-wall-' + city + '-' + Boolean(maps);

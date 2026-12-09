@@ -1,10 +1,18 @@
 // Shared carriageway dimensions keep the painted lanes, kerb and planting setbacks aligned.
 import * as THREE from 'three';
 import landscape from './data/landscape.json';
-import { surfaceTexture } from './surfaces.js';
+import { surfaceTexture, pointIrradiance } from './surfaces.js';
 import MAP from './data/marina.json';
 
 export const roadWidth = (kind, lanes) => Math.max(1.1, lanes * 0.62) + (kind === 0 ? 0.4 : 0);
+
+// Only installed fixtures should contribute to the geometry, baked light or live lights.
+export const promenadeLamps = [];
+for(let i=0;i<MAP.lamps.length;i+=2){
+  const x=MAP.lamps[i],z=MAP.lamps[i+1];
+  if(Math.hypot(x-landscape.merlion[0],z-landscape.merlion[1])<9)continue;
+  promenadeLamps.push([x,z]);
+}
 
 const block = 12;
 const nearby = new Map();
@@ -37,7 +45,7 @@ function canPlant(x, z) {
   return true;
 }
 
-function inRing(ring, x, z) {
+export function inRing(ring, x, z) {
   let inside = false;
   for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
     const a = ring[i + 1],
@@ -262,9 +270,10 @@ export function roadSurface(lightMap, region) {
   geo.setIndex(indices);
   const mat = new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    fog: true,
+    fog: true, lights: true,
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
       lightMap: { value: lightMap },
       junctionMap: { value: intersectionMask(region) },
       region: { value: region },
@@ -273,14 +282,18 @@ export function roadSurface(lightMap, region) {
     },
     vertexShader: `#include <fog_pars_vertex>
       attribute vec4 profile; attribute float yellow;
-      varying vec4 v; varying float vYellow; varying vec2 vXZ;
-      void main(){ v=profile; vYellow=yellow; vXZ=position.xz;
+      varying vec4 v; varying float vYellow; varying vec2 vXZ; varying float roadY;
+      void main(){ v=profile; vYellow=yellow; vXZ=position.xz; roadY=position.y;
         vec4 mvPosition=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: `#include <fog_pars_fragment>
+    fragmentShader: `#include <common>
+      #include <bsdfs>
+      #include <lights_pars_begin>
+      #include <fog_pars_fragment>
+      ${pointIrradiance}
       uniform sampler2D lightMap, junctionMap, scans, asphaltDetail; uniform vec3 region;
-      varying vec4 v; varying float vYellow; varying vec2 vXZ;
+      varying vec4 v; varying float vYellow; varying vec2 vXZ; varying float roadY;
       float stripe(float distanceToLine,float halfWidth,float footprint){
         return clamp((halfWidth + footprint*.5 - distanceToLine)/footprint,0.,1.) * min(1.,2.*halfWidth/footprint);
       }
@@ -303,6 +316,7 @@ export function roadSurface(lightMap, region) {
         vec3 paint=vec3(.21,.22,.23)+lamps*1.6;
         vec3 col=mix(asphalt,paint,ink);
         col=mix(col,vec3(.31,.19,.042)+lamps,edge);
+        col += pointIrradiance(vec3(vXZ.x,roadY,vXZ.y),normal)*mix(vec3(.035,.034,.032),vec3(.32),max(ink,edge));
         gl_FragColor=vec4(col,1.);
         #include <colorspace_fragment>
         #include <fog_fragment>

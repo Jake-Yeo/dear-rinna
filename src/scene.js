@@ -3,9 +3,9 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { floodlit } from './models.js';
+import { artScienceMuseum } from './museum.js';
+import { bayfront } from './bayfront.js';
 import { createShore, createForeground } from './shore.js';
-import { loadModels } from './models.js';
 import { makeMBS as buildMBS } from './mbs.js';
 import { makeOsmCity, MAP } from './osmcity.js';
 import { createGrove } from './supertrees.js';
@@ -78,8 +78,8 @@ function makeSky() {
         vec3 d = normalize(vDir);
         float y = d.y;
         // base sky: deep slate overhead, warm sodium haze near the horizon
-        vec3 zen = vec3(0.0006,0.0012,0.0045), mid = vec3(0.0018,0.0035,0.012), low = vec3(0.006,0.010,0.028), hor = vec3(0.045,0.034,0.026);   // a real night: near-black above, a dull sodium glow low down
-        vec3 c = mix(hor, low, smoothstep(-0.01, 0.05, y));
+        vec3 zen = vec3(0.0006,0.0012,0.0045), mid = vec3(0.0018,0.0035,0.012), low = vec3(0.006,0.010,0.028), hor = vec3(0.058,0.047,0.042);   // a real night: near-black above, a dull sodium glow low down
+        vec3 c = mix(hor, low, smoothstep(-0.015, 0.15, y));
         c = mix(c, mid, smoothstep(0.04, 0.22, y));
         c = mix(c, zen, smoothstep(0.2, 0.75, y));
         // clouds on a plane above the city
@@ -90,7 +90,7 @@ function makeSky() {
           cov = smoothstep(0.42, 0.78, cl) * smoothstep(0.0, 0.09, y);
           if (cov > 0.) {
             float under = 1. - smoothstep(0.3, 0.55, y);            // lower clouds catch more city light
-            vec3 cloud = mix(vec3(0.004,0.006,0.012), vec3(0.05,0.038,0.028), under * 0.9);   // lit from below by the city: a dull orange-grey, as in photos
+            vec3 cloud = mix(vec3(0.004,0.006,0.012), vec3(0.067,0.056,0.046), under * 0.9);   // lit from below by the city: a dull orange-grey, as in photos
             cloud *= 0.75 + 0.5*fbm(uv*2.3 - time*0.01);
             c = mix(c, cloud, cov * 0.92);
           }
@@ -163,10 +163,11 @@ function makeWater(renderer) {
         vec3 V = normalize(cameraPosition - vWorld);
         // the mirror image, bent by the waves; tall lights smear into long vertical streaks as on real water
         vec4 uv = vUv;
-        vec2 bend = (mat3(viewMatrix) * vec3(N.x,0.,N.z)).xy;
-        uv.xy += bend * vec2(.057,.094) * uv.w;
+        vec3 delta = reflect(-V,N)-reflect(-V,vec3(0.,1.,0.));
+        vec2 bend = (mat3(viewMatrix)*delta).xy;
+        uv.xy += clamp(bend,vec2(-.27),vec2(.27)) * vec2(.075,.13) * uv.w;
         vec3 refl = vec3(0.); float wsum = 0.;
-        for (int i=0;i<9;i++){ float o = float(i-4); float w = exp(-o*o/10.); vec4 u = uv; u.y += o*0.0045*uv.w*(0.4+0.6*detail); refl += texture2DProj(tDiffuse, u).rgb * w; wsum += w; }
+        for (int i=0;i<9;i++){ float o = float(i-4); float w = exp(-o*o/10.); vec4 u = uv; u.y += o*.0038*uv.w*(.55+detail*.65); u.x += o*.0006*bend.x*uv.w; refl += texture2DProj(tDiffuse, u).rgb * w; wsum += w; }
         refl /= wsum;
         float fres = 0.02 + 0.98*pow(1. - clamp(dot(N, V), 0., 1.), 5.);
         vec3 deep = vec3(0.003, 0.009, 0.014);
@@ -311,73 +312,6 @@ function makeMBS() {
   g.userData.av = avPts;
   g.userData.towers = towers;
   g.userData.facade = tex;
-  return g;
-}
-
-// ── ArtScience Museum: the white lotus, ten fingers of different heights
-// The ArtScience Museum, built smooth from photos: ten tapering petals ("the fingers of a welcoming hand") rising
-// from a bowl at the centre, in an open arc, the middle ones tallest; each petal's tip is cut at an angle and
-// glazed as a skylight. The bowl stands on slanted columns over its lotus pond. White fibre-reinforced skin,
-// floodlit from round the pond at night.
-function makeLotus(pos = new THREE.Vector3(-36.2, 0, 37.5), rotY = 0.35) {
-  const g = new THREE.Group();
-  const toWorld = new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY), new THREE.Vector3(1, 1, 1));
-  const lampsLocal = [[0, 0.4, 9], [6.5, 0.4, 6.5], [-6.5, 0.4, 6.5], [8, 0.4, -2], [-8, 0.4, -2], [0, 0.4, -6], [0, 16, 2]];
-  const lampCol = [[0.55, 0.5, 0.44, 7], [0.5, 0.46, 0.4, 7], [0.5, 0.46, 0.4, 7], [0.45, 0.42, 0.38, 7], [0.45, 0.42, 0.38, 7], [0.4, 0.38, 0.34, 7], [0.03, 0.03, 0.04, 20]];
-  const lamps = lampsLocal.map((l, i) => { const w = new THREE.Vector3(...l).applyMatrix4(toWorld); return [w.x, w.y, w.z, ...lampCol[i]]; });
-  const skin = floodlit(new THREE.MeshStandardMaterial({ color: '#ece8e0', roughness: 0.38, metalness: 0.0, emissive: '#0c0b0a', envMapIntensity: 0.8, side: THREE.DoubleSide }), lamps);
-  const parts = [], lights = [];
-  const N = 10, RIM = 3.1, Y0 = 2.8;
-  for (let i = 0; i < N; i++) {
-    // petals all round a ring, packed so they touch at the base: tall at the back, short and leaning out at the front
-    const phi = (i / N) * Math.PI * 2 + 0.31, back = (1 + Math.cos(phi)) / 2;
-    const L = 3.6 + 4.8 * Math.pow(back, 1.3);
-    const tilt = (20 + 42 * (1 - back)) * Math.PI / 180;
-    const Rh = new THREE.Vector3(Math.sin(phi), 0, -Math.cos(phi) * 0.8).normalize();      // outward
-    const side = new THREE.Vector3(Rh.z, 0, -Rh.x);                                         // across the petal
-    const B = new THREE.Vector3(Math.sin(phi) * RIM, Y0, -Math.cos(phi) * RIM * 0.8);
-    const w0 = 1.85 + 0.45 * back, th0 = 0.36;   // broad and flat, overlapping their neighbours like a lotus
-    const S = t => B.clone().addScaledVector(Rh, Math.sin(tilt) * L * t + 0.7 * t * t).addScaledVector(new THREE.Vector3(0, 1, 0), Math.cos(tilt) * L * t - 0.25 * t * t * t);
-    const NT = 26, NA = 22, pos = [], idx = [];
-    for (let k = 0; k <= NT; k++) {
-      const t = k / NT, c = S(t);
-      const T = S(Math.min(1, t + 0.01)).sub(S(Math.max(0, t - 0.01))).normalize();
-      const Nn = side.clone().cross(T).normalize();
-      const w = w0 * (1 + 0.35 * Math.sin(Math.PI * Math.min(1, t * 1.4))) * (1 - 0.5 * t), th = th0 * (1 - 0.5 * t);   // widest a third of the way up
-      for (let j = 0; j <= NA; j++) {
-        const a = (j / NA) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
-        const cut = t > 0.82 ? (t - 0.82) / 0.18 * (0.5 + 0.5 * sa) * 0.9 : 0;   // the tip is cut at a slant (outer face shorter)
-        const lens = Math.sign(ca) * Math.pow(Math.abs(ca), 0.55);   // crisp edges
-        const q = c.clone().addScaledVector(side, lens * w).addScaledVector(Nn, sa * th * (1 - 0.35 * ca * ca)).addScaledVector(T, -cut * 0.9);
-        pos.push(q.x, q.y, q.z);
-      }
-    }
-    for (let k = 0; k < NT; k++) for (let j = 0; j < NA; j++) { const a0 = k * (NA + 1) + j, b0 = a0 + NA + 1; idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1); }
-    // the tip: closed by a slanted glazed face
-    const tipC = S(1), tipStart = NT * (NA + 1);
-    pos.push(tipC.x, tipC.y, tipC.z); const ci = pos.length / 3 - 1;
-    for (let j = 0; j < NA; j++) idx.push(tipStart + j, tipStart + j + 1, ci);
-    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); pg.setIndex(idx); pg.computeVertexNormals();
-    parts.push(pg);
-    const T1 = S(1).sub(S(0.97)).normalize();
-    const sky = new THREE.CircleGeometry(1, 20); sky.scale(w0 * 0.5, th0 * 0.32, 1);
-    sky.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), T1)); sky.translate(tipC.x + T1.x * 0.01, tipC.y + T1.y * 0.01, tipC.z + T1.z * 0.01);
-    lights.push(sky);
-  }
-  // the bowl at the centre, and the slanted columns under it
-  const bowl = new THREE.LatheGeometry([[0.2, 1.0], [1.8, 1.2], [2.9, 1.9], [3.4, 2.8], [3.2, 3.4]].map(([r, y]) => new THREE.Vector2(r, y)), 48);
-  bowl.scale(1, 1, 0.8); bowl.deleteAttribute('uv'); parts.push(bowl);
-  const cols = [];
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2, top = new THREE.Vector3(Math.cos(a) * 1.4, 1.35, Math.sin(a) * 0.9), bot = new THREE.Vector3(Math.cos(a + 0.5) * 2.2, 0, Math.sin(a + 0.5) * 1.5);
-    const c = new THREE.CylinderGeometry(0.1, 0.14, top.distanceTo(bot), 10);
-    c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), top.clone().sub(bot).normalize()));
-    const m = top.clone().add(bot).multiplyScalar(0.5); c.translate(m.x, m.y, m.z); cols.push(c.toNonIndexed());
-  }
-  g.add(new THREE.Mesh(mergeGeometries(parts.map(p => p.index ? p.toNonIndexed() : p)), skin));
-  g.add(new THREE.Mesh(mergeGeometries(cols), skin));
-  g.add(new THREE.Mesh(mergeGeometries(lights), new THREE.MeshBasicMaterial({ color: '#ffe6c0', side: THREE.DoubleSide })));
-  g.position.copy(pos); g.rotation.y = rotY;
   return g;
 }
 
@@ -590,7 +524,7 @@ export function createBay(renderer, { pixel = false } = {}) {
   // pixel art: windows ~2.6x bigger so each room lands on a whole art pixel
   const WS = pixel ? 2.0 : 1;
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2('#191d2a', 0.00125);   // thin enough to see the city out to the horizon
+  scene.fog = new THREE.FogExp2('#393b45', 0.00155);   // thin enough to see the city out to the horizon
   // night lighting, after photos: little flat ambient light, a moon strong enough to cast real shadows (computed
   // once: nothing that casts them moves), and the warm glow of the city from low down
   scene.add(new THREE.HemisphereLight('#899ab8', '#716351', 0.29));
@@ -668,7 +602,7 @@ export function createBay(renderer, { pixel = false } = {}) {
   const water = makeWater(renderer); scene.add(water);
   const mbs = buildMBS({ WS }); scene.add(mbs);
   // the landmarks we have models for stand where they really are (from the OpenStreetMap footprints)
-  const lotus = makeLotus(new THREE.Vector3(-36.2, 0, 37.5), 0.35); scene.add(lotus);
+  scene.add(artScienceMuseum(), bayfront());
   const flyer = singaporeFlyer(MAP.S); flyer.position.set(-134.4, 0, -11.7); flyer.rotation.y = 0.7; scene.add(flyer);
   const durians = makeDurians(); durians.position.set(-65, 0, 146); durians.rotation.y = Math.atan2(-6, 21) - Math.PI; durians.scale.set(0.85, 1, 0.85); scene.add(durians);   // Concert Hall, then the Theatre to its north
 
@@ -714,17 +648,6 @@ export function createBay(renderer, { pixel = false } = {}) {
   const shore = createShore(scene);
   const traffic = createTraffic(scene);
   const fg = createForeground(scene);
-
-  // real models replace the hand-built stand-ins as they arrive
-  loadModels(scene, {
-    windowScale: WS,
-    onLotus(model) {
-      model.name = 'ArtScience Museum';
-      model.position.set(-36.2, 0.05, 37.5);
-      scene.add(model); scene.remove(lotus);
-      renderer.shadowMap.needsUpdate = true;
-    },
-  });
 
   let laserLevel = 0;
   return {

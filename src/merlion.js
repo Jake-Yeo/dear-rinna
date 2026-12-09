@@ -4,11 +4,13 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { floodlit } from './models.js';
-import { facadeMaterial } from './facade.js';
+import map from './data/marina.json';
+import landscape from './data/landscape.json';
+import { surfaceTexture } from './surfaces.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
-export const MERLION = { x: -8.0, z: 138.9, rot: 0.547 };   // where it really stands, on the edge of its platform, facing out over the bay (east)
+export const MERLION = { x: landscape.merlion[0], z: landscape.merlion[1], rot: 0.547 };   // where it really stands, on the edge of its platform, facing out over the bay (east)
 const LAND_Y = 0.75;
 
 // floodlights from the front-left and below: baked into the colours, face by face, so every facet reads
@@ -81,11 +83,11 @@ function statue() {
     parts.push(colored(panel, (c, x, y, z) => { shadeBy(c, x, y, z); c.multiplyScalar(i % 2 ? 0.92 : 1); }));
   }
   const g = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshBasicMaterial({ vertexColors: true }));
-  g.scale.setScalar(1.5);
+  g.scale.setScalar(MERLION_H/2.7);
   return g;
 }
 
-const MERLION_H = 4.1;   // drawn a little larger than life (8.6 m) so it holds the opening shot
+const MERLION_H = 8.6 / map.S;
 function loadModel() {
   const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
   return new Promise((ok, fail) => loader.load('models/merlion.glb', gltf => {
@@ -116,20 +118,26 @@ function loadModel() {
 }
 
 // the jet of water from the Merlion's mouth: a stream of droplets on a parabola into the bay
-function jet(mouth = new THREE.Vector3(0, 2.95, -0.78)) {
+function jet(mouth = new THREE.Vector3(0, MERLION_H*.87, -MERLION_H*.24)) {
   const N = 220, pos = new Float32Array(N * 3), seed = new Float32Array(N);
   for (let i = 0; i < N; i++) seed[i] = Math.random();
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
-  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#cfe0f2', size: 0.16, transparent: true, opacity: 0.85 }));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#cfe0f2', size: 0.047, transparent: true, opacity: 0.61, depthWrite:false }));
+  const centreline=new THREE.CatmullRomCurve3(Array.from({length:13},(_,i)=>{
+    const t=i/16;return new THREE.Vector3(0,mouth.y+t*.56-t*t*(mouth.y+LAND_Y+.56),mouth.z-t*4.7);
+  }));
+  const stream=new THREE.Mesh(new THREE.TubeGeometry(centreline,28,.019,8,false),
+    new THREE.MeshStandardMaterial({color:'#cad5d8',metalness:.18,roughness:.22,transparent:true,opacity:.64,depthWrite:false}));
+  pts.add(stream);
   pts.frustumCulled = false;
   pts.userData.update = t => {
     for (let i = 0; i < N; i++) {
       const s = (seed[i] + t * 0.55) % 1;          // position along the arc
       const sp = (Math.sin(i * 12.9) * 0.5) * 0.12; // a little spread
-      pos[i * 3] = sp * s * 3;
-      pos[i * 3 + 2] = mouth.z - s * 7.5;
-      pos[i * 3 + 1] = mouth.y + s * 1.1 - s * s * 4.5 + sp * s;
+      pos[i * 3] = sp * s * s * 1.55;
+      pos[i * 3 + 2] = mouth.z - s * 4.7;
+      pos[i * 3 + 1] = mouth.y + s * .56 - s * s * (mouth.y + LAND_Y + .56) + sp * s;
     }
     geo.attributes.position.needsUpdate = true;
   };
@@ -149,45 +157,63 @@ export function makeMerlionPark({ WS = 2.6 } = {}) {
     // its floodlights were set in statue space: carry them to where the statue stands
     m.updateMatrixWorld(true);
     if (model.material.userData.statueSpace) { model.material.userData.lampP.forEach(v => v.applyMatrix4(model.matrixWorld)); model.material.userData.statueSpace = false; }
-    m.remove(j); j = jet(new THREE.Vector3(0, 0.878 * MERLION_H + 0.02, -0.238 * MERLION_H - 0.05)); m.add(j);
+    m.remove(j); j.traverse(o=>{o.geometry.dispose();o.material.dispose();}); j = jet(new THREE.Vector3(0, 0.878 * MERLION_H + 0.02, -0.238 * MERLION_H - 0.05)); m.add(j);
   }).catch(e => console.warn('merlion model', e));
-  const splash = new THREE.Mesh(new THREE.CircleGeometry(0.7, 10), new THREE.MeshBasicMaterial({ color: '#8aa6c8', transparent: true, opacity: 0.5 }));
-  splash.rotation.x = -Math.PI / 2; splash.position.set(0, 0.02 - LAND_Y, -8.2); m.add(splash);
+  const splash = new THREE.Mesh(new THREE.CircleGeometry(0.28, 28), new THREE.MeshBasicMaterial({ color: '#8aa6c8', transparent: true, opacity: 0.22, depthWrite:false }));
+  splash.rotation.x = -Math.PI / 2; splash.position.set(0, 0.02 - LAND_Y, -5.15); m.add(splash);
   m.position.set(MERLION.x, LAND_Y, MERLION.z);
   m.rotation.y = MERLION.rot;
   root.add(m);
-  // a floodlit glow on the plinth
-  const lights = new THREE.BufferGeometry();
-  lights.setAttribute('position', new THREE.Float32BufferAttribute([-1.2, 0.1, -1, 1.2, 0.1, -1, 0, 0.1, -1.4], 3));
-  const fl = new THREE.Points(lights, new THREE.PointsMaterial({ color: '#fff3dc', size: 0.25 })); m.add(fl);
-
-  // the park: pale granite paving in a tile pattern, steps down to the water, a balustrade along the edge
-  // the park: pale granite slabs, warm under the floodlights round the statue, darker towards the edges
-  const pc = document.createElement('canvas'); pc.width = pc.height = 1024;
-  { const x = pc.getContext('2d');
-    // pale granite: one surface with a fine speckle, not tiles
-    x.fillStyle = 'rgb(78,74,76)'; x.fillRect(0, 0, 1024, 1024);
-    for (let i = 0; i < 60000; i++) { const v = 60 + Math.random() * 40 | 0; x.fillStyle = `rgba(${v},${v - 3},${v},0.5)`; x.fillRect(Math.random() * 1024, Math.random() * 1024, 2, 2); }
-    const gr = x.createRadialGradient(512, 290, 20, 512, 290, 640);
-    gr.addColorStop(0, 'rgba(255,190,120,0.55)'); gr.addColorStop(0.35, 'rgba(255,170,110,0.18)'); gr.addColorStop(1, 'rgba(0,0,10,0.55)');
-    x.fillStyle = gr; x.fillRect(0, 0, 1024, 1024); }
-  const ptex = new THREE.CanvasTexture(pc); ptex.colorSpace = THREE.SRGBColorSpace; ptex.anisotropy = 4;
-  const pg = new THREE.PlaneGeometry(14, 12); pg.rotateX(-Math.PI / 2); pg.translate(0, 0, 3.5);
-  const paving = new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ map: ptex, color: '#c9c0c4' }));
-  paving.position.set(MERLION.x, LAND_Y + 0.03, MERLION.z); paving.rotation.y = MERLION.rot; root.add(paving);
+  // Small recessed projectors at the plinth; the bright part is the lens.
+  const bezel=new THREE.MeshStandardMaterial({color:'#383a3c',roughness:.62,metalness:.32});
+  const lens=new THREE.MeshStandardMaterial({color:'#ead8b9',emissive:'#ffe7c7',emissiveIntensity:1.8});
+  for(const [dx,dz] of [[-1.15,-.7],[.9,-.65]]){
+    const fitting=new THREE.Mesh(new THREE.CylinderGeometry(.055,.065,.037,12),bezel);
+    fitting.position.set(MERLION.x+dx,LAND_Y+.053,MERLION.z+dz);root.add(fitting);
+    const light=new THREE.Mesh(new THREE.CircleGeometry(.032,14),lens);
+    light.rotation.x=-Math.PI/2;light.position.copy(fitting.position);light.position.y+=.019;root.add(light);
+  }
+  // Granite follows the boundary of Merlion Park in the source map.
+  const outline = [];
+  for (let i=0; i<landscape.merlionPark.length; i+=2)
+    outline.push(new THREE.Vector2(landscape.merlionPark[i],-landscape.merlionPark[i+1]));
+  const pg = new THREE.ShapeGeometry(new THREE.Shape(outline)); pg.rotateX(-Math.PI/2);
+  const granite = new THREE.MeshStandardMaterial({color:'#a69c8e',roughness:.58,metalness:.06});
+  granite.onBeforeCompile = sh => {
+    sh.uniforms.granite = {value:surfaceTexture('ground-scans')};
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D granite; varying vec2 pavement;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        vec2 tile=pavement*vec2(4.,6.);
+        tile.x+=.5*mod(floor(tile.y),2.);
+        vec2 line=abs(fract(tile+.5)-.5)/max(fwidth(tile),.0001);
+        diffuseColor.rgb *= (.74+.31*texture2D(granite,pavement*2.).g)*mix(.78,1.,smoothstep(0.,1.,min(line.x,line.y)));`);
+    sh.vertexShader=sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 pavement;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\npavement=position.xz;');
+  };
+  const paving = new THREE.Mesh(pg,granite); paving.position.y=LAND_Y+.032;
+  paving.name='Merlion Park pedestrian paving'; paving.receiveShadow=true; root.add(paving);
   const steps = [];
   for (let i = 0; i < 4; i++) { const s = new THREE.BoxGeometry(12 - i * 0.6, 0.2, 0.5); s.translate(0, LAND_Y - 0.2 * i - 0.1, -2.7 - i * 0.5); steps.push(s); }
-  const st = new THREE.Mesh(mergeGeometries(steps), new THREE.MeshLambertMaterial({ color: '#9c7468', emissive: '#3f3558' }));
+  const st = new THREE.Mesh(mergeGeometries(steps), new THREE.MeshLambertMaterial({ color: '#9c7468', emissive: '#0b0908' }));
   st.position.set(MERLION.x, 0, MERLION.z); st.rotation.y = MERLION.rot; root.add(st);
-  // the balustrade along the park's sides: granite posts with a rounded handrail, as at the real park
-  const posts = [], rails = [];
-  for (const sx of [-1, 1]) {
-    for (let k = 0; k <= 16; k++) { const z = -2.4 + k * 0.6, b = new THREE.BoxGeometry(0.09, 0.5, 0.09); b.translate(sx * 6.9, LAND_Y + 0.25, z); posts.push(b); }
-    const r = new THREE.CylinderGeometry(0.045, 0.045, 9.7, 10); r.rotateX(Math.PI / 2); r.translate(sx * 6.9, LAND_Y + 0.53, 2.4); rails.push(r);
+  // The short stairway and handrails at the landward approach follow way 164881351.
+  const [ax,az,bx,bz]=landscape.merlionStairs, dx=bx-ax, dz=bz-az;
+  const run=Math.hypot(dx,dz), heading=-Math.atan2(dz,dx), stair=[];
+  for(let i=0;i<10;i++){
+    const t=(i+.5)/10,h=.045+i*.026;
+    const tread=new THREE.BoxGeometry(run/10+.008,h,.72);tread.rotateY(heading);
+    tread.translate(ax+dx*t,LAND_Y+h*.5,az+dz*t);stair.push(tread);
   }
-  const balM = new THREE.Mesh(mergeGeometries([...posts, ...rails].map(q => q.toNonIndexed())), new THREE.MeshStandardMaterial({ color: '#c9c1b4', roughness: 0.7, metalness: 0.05 }));
-  balM.position.set(MERLION.x, 0, MERLION.z); balM.rotation.y = MERLION.rot; root.add(balM);
-
+  for(const sign of [-1,1]){
+    const sx=sign*dz/run*.35,sz=-sign*dx/run*.35;
+    const start=new THREE.Vector3(ax+sx,LAND_Y+.23,az+sz),end=new THREE.Vector3(bx+sx,LAND_Y+.47,bz+sz);
+    const rail=new THREE.CylinderGeometry(.014,.014,start.distanceTo(end),8);
+    rail.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),end.clone().sub(start).normalize()));
+    const mid=start.clone().lerp(end,.5);rail.translate(mid.x,mid.y,mid.z);stair.push(rail);
+    for(let k=0;k<5;k++){const v=start.clone().lerp(end,k/4),post=new THREE.CylinderGeometry(.012,.012,.20,8);post.translate(v.x,v.y-.1,v.z);stair.push(post);}
+  }
+  const entrySteps=new THREE.Mesh(mergeGeometries(stair),new THREE.MeshStandardMaterial({color:'#918a7e',roughness:.65}));
+  entrySteps.receiveShadow=true;root.add(entrySteps);
   // (The Fullerton, One Fullerton and Clifford Pier now come from the real map, floodlit gold: see osmcity.js)
 
   root.userData = { anim, update: t => j.userData.update(t) };
