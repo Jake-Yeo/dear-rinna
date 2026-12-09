@@ -93,8 +93,13 @@ export function lauPaSat(x, z, r, Y) {
   // ---- the roofs: dark standing-seam metal that catches the city's reflections, white hip rolls, scalloped valance
   const roofSheet = seamTex();
   const roofMat = floodlit(new THREE.MeshStandardMaterial({ color: '#ffffff', map: roofSheet, roughness: 0.45, metalness: 0.32, emissiveMap: roofSheet, emissive: '#85909b', emissiveIntensity: 0.65, envMapIntensity: 1.0 }), lamps);
-  g.add(new THREE.Mesh(hip(R * 1.1, EAVE + 0.08, R * 0.6, RTOP), roofMat));
-  g.add(new THREE.Mesh(hip(R * 0.66, CL, 0.85, UTOP), roofMat));
+  // (photos: the great outer roof is terracotta tile, red-brown under the floodlights; the upper roofs dark grey)
+  const clay = clayTex();
+  const tileMat = floodlit(new THREE.MeshStandardMaterial({ color: '#ffffff', map: clay, roughness: 0.75, metalness: 0.02, emissiveMap: clay, emissive: '#f0a070', emissiveIntensity: 0.42 }), lamps);
+  const slate = clayTex(true);
+  const slateMat = floodlit(new THREE.MeshStandardMaterial({ color: '#ffffff', map: slate, roughness: 0.6, metalness: 0.1, emissiveMap: slate, emissive: '#b8c0cc', emissiveIntensity: 0.3 }), lamps);
+  g.add(new THREE.Mesh(hip(R * 1.1, EAVE + 0.08, R * 0.6, RTOP), tileMat));
+  g.add(new THREE.Mesh(hip(R * 0.66, CL, 0.85, UTOP), slateMat));
   const rolls = [];
   for (const [r0, y0, r1, y1] of [[R * 1.1, EAVE + 0.08, R * 0.6, RTOP], [R * 0.66, CL, 0.85, UTOP]]) {
     for (let i = 0; i < 8; i++) {
@@ -180,7 +185,7 @@ export function lauPaSat(x, z, r, Y) {
     const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(roofs, 3));
     const ruv = []; for (let i = 0; i < roofs.length / 3; i++) { const x = roofs[i * 3], y = roofs[i * 3 + 1], zz = roofs[i * 3 + 2]; ruv.push((x + zz) * 1.6, y * 1.6); }
     rg.setAttribute('uv', new THREE.Float32BufferAttribute(ruv, 2)); rg.computeVertexNormals();
-    g.add(new THREE.Mesh(rg, roofMat));
+    g.add(new THREE.Mesh(rg, tileMat));
     g.add(new THREE.Mesh(mergeGeometries([...posts, ...trim].map(q => { q = q.index ? q.toNonIndexed() : q; q.deleteAttribute('uv'); return q; })), iron));
   }
 
@@ -232,6 +237,22 @@ function tube(a, b, rad) {
 }
 
 // ---- textures
+function clayTex(slate = false) {
+  // half-round clay tiles in courses, each a little different in colour, a shadow where each course laps the next;
+  // 16 tiles across and 16 courses up the sheet, repeated to their real size (about 25 cm by 30 cm)
+  const t = canvas(512, 512, (c, w, h) => {
+    const cw = w / 16, ch = h / 16;
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const k = Math.random(), r = slate ? 70 + k * 22 | 0 : 128 + k * 34 | 0, gg = slate ? 72 + k * 22 | 0 : 66 + k * 18 | 0, b = slate ? 78 + k * 22 | 0 : 46 + k * 12 | 0;
+      const gr = c.createLinearGradient(x * cw, 0, (x + 1) * cw, 0);
+      gr.addColorStop(0, `rgb(${r * .55 | 0},${gg * .55 | 0},${b * .55 | 0})`); gr.addColorStop(.45, `rgb(${r},${gg},${b})`); gr.addColorStop(1, `rgb(${r * .6 | 0},${gg * .6 | 0},${b * .6 | 0})`);
+      c.fillStyle = gr; c.fillRect(x * cw, y * ch, cw, ch);
+      c.fillStyle = 'rgba(20,8,4,.45)'; c.fillRect(x * cw, y * ch, cw, ch * .14);           // the lap's shadow
+      if (Math.random() < .2) { c.fillStyle = 'rgba(40,40,30,.18)'; c.fillRect(x * cw, y * ch + ch * .3, cw, ch * .5); }   // weathering
+    }
+  });
+  t.repeat.set(13 / 16 * 3.24 / 3.24, 11 / 16); return t;
+}
 function floorTex() {
   // the hall's floor: worn cement tiles, each a slightly different tone, with grout lines
   return canvas(256, 256, (c, w, h) => {

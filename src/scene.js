@@ -428,8 +428,31 @@ function makeDurians() {
   const ex = ec.getContext('2d'); ex.fillStyle = '#ffb060'; ex.fillRect(0, 0, 512, 256); ex.fillStyle = '#000000';
   for (let j = 0; j < 16; j++) for (let i = 0; i < 48; i++) { const px = i * 10.67 + (j % 2) * 5.3, py = j * 16; ex.beginPath(); ex.moveTo(px + 1, py + 14.6); ex.lineTo(px + 5.3, py + 1.4); ex.lineTo(px + 9.6, py + 14.6); ex.fill(); ex.beginPath(); ex.moveTo(px + 6.3, py + 1.4); ex.lineTo(px + 15, py + 1.4); ex.lineTo(px + 10.65, py + 14.6); ex.fill(); }
   const et = new THREE.CanvasTexture(ec); et.colorSpace = THREE.SRGBColorSpace; et.wrapS = et.wrapT = THREE.RepeatWrapping; et.repeat.set(2, 2);
-  t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
-  const mat = new THREE.MeshStandardMaterial({ map: t, color: '#b9b4ab', roughness: 0.4, metalness: 0.65, emissive: '#ffffff', emissiveMap: et, emissiveIntensity: 0.9, envMapIntensity: 1.3 });
+  t.wrapT = THREE.RepeatWrapping;
+  // From photos: a smooth shell of diagonal steel lattice, diamond panels; in each diamond a flat triangular
+  // aluminium sunshade covers the upper half and glass the lower, so at night the warm light inside shows in
+  // rows of triangles between silvery shades, crossed by the lattice. Drawn per pixel on the shell (sharp at any
+  // distance, averaged where a panel is smaller than a pixel).
+  const mat = new THREE.MeshStandardMaterial({ map: t, color: '#ffffff', roughness: 0.42, metalness: 0.55, emissive: '#ffffff', envMapIntensity: 1.2 });
+  mat.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <map_fragment>', `
+        vec2 gq = vec2(vMapUv.x * 150., vMapUv.y * 40.);
+        vec2 dq = vec2(gq.x + gq.y, gq.x - gq.y);
+        vec2 fq = max(fwidth(dq), vec2(1e-4));
+        vec2 lq = abs(fract(dq + .5) - .5) / fq;
+        float member = 1. - smoothstep(.6, 1.6, min(lq.x, lq.y));
+        float upper = smoothstep(-.06, .06, fract(dq.x) - fract(dq.y));          // the half under the sunshade
+        float far = smoothstep(.25, .6, max(fq.x, fq.y));
+        vec2 cellq = floor(dq);
+        float vary = fract(sin(dot(cellq, vec2(12.9898, 78.233))) * 43758.5453);
+        vec3 shade = vec3(.42, .42, .42) * (.85 + .3 * vary), glassC = vec3(.12, .11, .1), steel = vec3(.78, .76, .7);
+        vec3 base = mix(mix(glassC, shade, upper), steel, member);
+        diffuseColor.rgb = mix(base, vec3(.5, .48, .45), far);
+        float glowK = mix((1. - upper) * (1. - member) * (.75 + .5 * vary) + upper * (1. - member) * .07, .38, far);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance = vec3(1., .68, .34) * 1.05 * glowK;   // the foyers' warm light, through the glass`);
+  };
   const g = new THREE.Group();
   // the sunshades: thousands of triangular aluminium spikes standing out from the glass, which is what makes
   // them look like durians. Each one is a little three-sided pyramid, tipped slightly downwards like the real fins.
@@ -451,28 +474,19 @@ function makeDurians() {
   [[0, 0, 12, 7.8, 9], [21, -6, 10, 7, 8]].forEach(([dx, dz, rx, ry, rz]) => {
     const { geo, P } = shell(rx, ry, rz);
     const m = new THREE.Mesh(geo, mat); m.position.set(dx, 0.5, dz); g.add(m);
-    // shades laid in rings, each ring offset half a step, fewer towards the crown
-    const list = [], up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), tilt = new THREE.Quaternion();
-    const rings = 30, M = new THREE.Matrix4();
-    for (let k = 0; k < rings; k++) {
-      const v = ((k + 0.5) / rings) * Math.PI / 2 * 0.97;
-      const circ = 2 * Math.PI * Math.pow(Math.cos(v), 0.78) * (rx + rz) / 2;
-      const n = Math.max(6, Math.round(circ / 0.55));
-      for (let i = 0; i < n; i++) {
-        const u = ((i + (k % 2) * 0.5) / n) * Math.PI * 2;
-        const p = P(u, v), du = P(u + 0.01, v).sub(p), dv = P(u, v + 0.01).sub(p);
-        const nrm = du.clone().cross(dv).normalize(); if (nrm.y < -0.01 || nrm.dot(p) < 0) nrm.negate();
-        q.setFromUnitVectors(up, nrm);
-        tilt.setFromAxisAngle(du.normalize(), -0.35);      // fins lean down, shading the glass from the midday sun
-        q.premultiply(tilt);
-        const sz = 0.33 + Math.cos(v) * 0.1;
-        M.compose(p.add(new THREE.Vector3(dx, 0.5, dz)), q, new THREE.Vector3(sz * 1.25, sz * 0.9, sz * 1.25));
-        list.push(M.clone());
+    // the white steel truss ring the shell stands on, with V struts down to the foyer
+    const ringMat = new THREE.MeshStandardMaterial({ color: '#e8e6e0', roughness: 0.5, metalness: 0.3, emissive: '#7a6a58', emissiveIntensity: 0.6 });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.012, 6, 96), ringMat); ring.rotation.x = Math.PI / 2; ring.scale.set(rx * 1.01, rz * 1.01, 8); ring.position.set(dx, 1.2, dz); g.add(ring);
+    const struts = [];
+    for (let i = 0; i < 40; i++) {
+      const u0 = i / 40 * Math.PI * 2, u1 = (i + 0.5) / 40 * Math.PI * 2;
+      const top = new THREE.Vector3(Math.cos(u0) * rx * 1.01 + dx, 1.2, Math.sin(u0) * rz * 1.01 + dz), bot = new THREE.Vector3(Math.cos(u1) * rx * 0.99 + dx, 0.5, Math.sin(u1) * rz * 0.99 + dz);
+      for (const [a, b] of [[top, bot], [new THREE.Vector3(Math.cos(u0 + Math.PI / 20) * rx * 1.01 + dx, 1.2, Math.sin(u0 + Math.PI / 20) * rz * 1.01 + dz), bot]]) {
+        const d = b.clone().sub(a), c = new THREE.CylinderGeometry(0.06, 0.06, d.length(), 5);
+        c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); c.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); struts.push(c);
       }
     }
-    const im = new THREE.InstancedMesh(shadeGeo, shadeMat, list.length);
-    list.forEach((mm, i) => im.setMatrixAt(i, mm));
-    g.add(im);
+    g.add(new THREE.Mesh(mergeGeometries(struts), ringMat));
     // the glass foot all round, where the foyers are, glowing
     const foot = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 48, 1, true), new THREE.MeshBasicMaterial({ color: '#d79a55', side: THREE.DoubleSide }));
     foot.scale.set(rx * 0.995, 0.7, rz * 0.995); foot.position.set(dx, 0.85, dz); g.add(foot);

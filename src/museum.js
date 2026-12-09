@@ -70,7 +70,7 @@ export function museumShell() {
     roof = [],
     glazing = [],
     lower = [];
-  const perFinger = 32,
+  const perFinger = 48,
     up = 20,
     count = profiles.length * perFinger;
   const sections = [],
@@ -90,11 +90,15 @@ export function museumShell() {
     const edge = (u < 0 ? p.a : p.b).clone().sub(centre);
     const across = (THREE.MathUtils.clamp(u / 0.52, -1, 1) + 1) * 0.5;
     let end = p.a.clone().lerp(p.b, across).sub(centre);
-    let crest = p.height + 0.1 * (1 - u * u);
+    // (photos: each petal ends in a rounded fingertip, not a squared-off top: the tip's edge is a half-round,
+    // running on down into the petal's sides without a corner)
+    const half = p.a.distanceTo(p.b) * 0.5, s0 = Math.min(1, abs / 0.52);
+    const shoulder = p.height - half * 0.95;
+    let crest = p.height - half * 0.95 * (1 - Math.sqrt(Math.max(0, 1 - s0 * s0)));
     if (abs > 0.52) {
       const v = (abs - 0.52) / 0.48;
       end = edge.lerp(valley, v);
-      crest = lerp(p.height + 0.1 * (1 - 0.52 * 0.52), valleyY, ease(v));
+      crest = lerp(shoulder, valleyY, v * v * (2 - v));   // leaves the fingertip steeply, then eases into the valley
     }
     const baseAngle = p.bearing + (abs * delta) / 2;
     const direction = new THREE.Vector2(Math.cos(baseAngle), Math.sin(baseAngle));
@@ -178,22 +182,37 @@ export function artScienceMuseum() {
     new THREE.MeshStandardMaterial({ color: '#f1efea', roughness: 0.34, metalness: 0.04 }),
   );
   const roof = washed(
-    new THREE.MeshStandardMaterial({ color: '#abb3b5', roughness: 0.43, metalness: 0.22 }),
-  );
+    new THREE.MeshStandardMaterial({ color: '#c9cdcf', roughness: 0.5, metalness: 0.1, emissive: '#c8d0dc', emissiveIntensity: 0.22 }),
+  );   // the petals' inner faces: lit too, a little dimmer than the outside
   // At night the petals glow: lit white from below and within, brightest towards the fingertips
   skin.emissive = new THREE.Color('#e9eef6'); skin.emissiveIntensity = 0.16;
   const washSkin = skin.onBeforeCompile;
   skin.onBeforeCompile = (sh) => {
     washSkin(sh);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= .25 + 1.1 * smoothstep(2.2, 11., sitePos.y);');
+    sh.uniforms.hub = { value: new THREE.Vector2(centre.x, centre.y) };
+    // (photos at night: the whole flower glows, undersides included, a little brighter towards the fingertips; and
+    // the cladding's joints show faintly, running up each petal)
+    sh.fragmentShader = sh.fragmentShader
+      .replace('uniform float power[6];', 'uniform float power[6]; uniform vec2 hub;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        vec2 rel = sitePos.xz - hub;
+        vec2 pan = vec2(atan(rel.y, rel.x) * 38.2, sitePos.y * 3.2 + length(rel) * 1.1);
+        vec2 pw = max(fwidth(pan), vec2(1e-4)), pl = abs(fract(pan) - .5) / pw;
+        float seam = mix(.94, 1., smoothstep(.3, 1.2, pl.x));   // only the joints running up the petals, and faint
+        seam = mix(seam, .985, smoothstep(.2, .5, pw.x));   // too fine to resolve: their average
+        diffuseColor.rgb *= seam;`)
+      .replace('#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= (.6 + .75 * smoothstep(2.2, 11., sitePos.y)) * seam;');
   };
   skin.customProgramCacheKey = () => 'lotusSkin';
+  // the skylights at the fingertips, lit from the galleries inside
   const glass = new THREE.MeshPhysicalMaterial({
-    color: '#405966',
-    metalness: 0.27,
-    roughness: 0.13,
-    clearcoat: 0.65,
+    color: '#5a6c78',
+    metalness: 0.2,
+    roughness: 0.35,
+    clearcoat: 0.1,
+    emissive: '#dfe6f2',
+    emissiveIntensity: 0.45,
   });
   const geometry = museumShell();
   const part = (geo, mat, name) => {
@@ -240,7 +259,8 @@ export function artScienceMuseum() {
     washed(new THREE.MeshStandardMaterial({ color: '#9faaa9', metalness: 0.36, roughness: 0.43 })),
     'Ten columns and central diagrid',
   );
-  const lobbyMat = new THREE.MeshStandardMaterial({ color: '#58717a', metalness: 0.42, roughness: 0.19 });
+  // the glass lobby under the flower, lit warm from inside as in photos
+  const lobbyMat = new THREE.MeshStandardMaterial({ color: '#58717a', metalness: 0.42, roughness: 0.19, emissive: '#ffd6a0', emissiveIntensity: 0.55 });
   const drum = new THREE.CylinderGeometry(1.27, 1.54, 1.25, 60, 1, true);
   drum.translate(centre.x, 1.38, centre.y);
   part(drum, lobbyMat, 'Glazed atrium lobby');
@@ -290,6 +310,28 @@ export function artScienceMuseum() {
       'Lily pond',
     );
     pond.castShadow = false;
+    // lily pads (and a few flowers) scattered on the pond, as in photos of the museum's lotus pond
+    let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+    for (let j = 0; j < ring.length; j += 2) { minX = Math.min(minX, ring[j]); maxX = Math.max(maxX, ring[j]); minZ = Math.min(minZ, ring[j + 1]); maxZ = Math.max(maxZ, ring[j + 1]); }
+    const inside = (x, z) => { let c = false; for (let j = 0, k = ring.length - 2; j < ring.length; k = j, j += 2) { const xi = ring[j], zi = ring[j + 1], xk = ring[k], zk = ring[k + 1]; if ((zi > z) !== (zk > z) && x < (xk - xi) * (z - zi) / (zk - zi) + xi) c = !c; } return c; };
+    let seed = ring.length * 7919 + 13; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const n = Math.min(260, Math.round((maxX - minX) * (maxZ - minZ) * 6));
+    const padGeo = new THREE.CircleGeometry(0.11, 14, 0.35, tau - 0.35).rotateX(-Math.PI / 2);
+    const pads = new THREE.InstancedMesh(padGeo, new THREE.MeshStandardMaterial({ color: '#2f5a2a', roughness: 0.55, emissive: '#0b1a09' }), n);
+    const flowers = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    let placed = 0;
+    for (let t = 0; t < n * 6 && placed < n; t++) {
+      const x = minX + rnd() * (maxX - minX), z = minZ + rnd() * (maxZ - minZ);
+      if (!inside(x, z)) continue;
+      const k = 0.6 + rnd() * 0.9; q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * tau); sc.set(k, 1, k);
+      m4.compose(new THREE.Vector3(x, 0.79, z), q, sc); pads.setMatrixAt(placed++, m4);
+      if (rnd() < 0.12) flowers.push(x + 0.03, 0.83, z);
+    }
+    pads.count = placed; pads.receiveShadow = true; group.add(pads);
+    if (flowers.length) {
+      const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(flowers, 3));
+      group.add(new THREE.Points(fg, new THREE.PointsMaterial({ color: '#f4a8c4', size: 0.07 })));
+    }
   }
   return group;
 }
