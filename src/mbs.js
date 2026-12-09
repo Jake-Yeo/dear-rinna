@@ -216,9 +216,15 @@ export function makeMBS({ WS = 2.6 } = {}) {
         // like the real pool at night: dark, still water mirroring the skyline, a soft blue glow from the lights
         // set in its walls, brightest near them; no tiles to be seen through the dark
         float wall = min(abs(vW.z - uWestEdge) , abs(vW.z - (uWestEdge - ${POOL_W.toFixed(2)})));
-        float lamp = 0.35 + 1.1 * exp(-wall * 2.4) * (0.7 + 0.3 * cos(vW.x * 2.4));
-        vec3 under = vec3(0.002, 0.018, 0.032) * lamp * (0.9 + 0.2 * n(vW.xz * 0.8 + time * 0.05));
-        vec3 c = mix(under, refl, fres);
+        float lamp = 0.55 + 1.2 * exp(-wall * 2.4) * (0.7 + 0.3 * cos(vW.x * 2.4));
+        // the pool floor through the water: small blue-green mosaic tiles in a grid, lit by the wall lights, with
+        // the caustic shimmer of the surface moving over them
+        vec2 tp = vW.xz / 0.06 + rip * 0.5;
+        vec2 tg = abs(fract(tp) - .5); float tfw = fwidth(tp.x) + 1e-4;
+        float grout = 1. - smoothstep(.5 - tfw * 1.5, .5 - tfw * .3, max(tg.x, tg.y)) * (1. - smoothstep(.2, .6, tfw));
+        float caustic = pow(n(vW.xz * 9. + vec2(time * .6, -time * .4)) * n(vW.xz * 7. - vec2(time * .5, time * .3)), 1.5) * 2.2;
+        vec3 under = vec3(0.012, 0.07, 0.095) * lamp * (.86 + .14 * grout) * (.85 + .5 * caustic);
+        vec3 c = mix(under, refl, fres * 0.8);
         gl_FragColor = vec4(c, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

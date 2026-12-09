@@ -162,9 +162,129 @@ function stoneBuildings() {
   return { group, lamps };
 }
 
+// ---------- Clifford Pier (1933) ----------
+// The old landing pier on the bay: a long Art Deco hall, its walls opened up in a row of tall round-headed arches
+// between flat pilasters, under a pitched roof; a gable at each end with a great arched opening. Today it is a
+// restaurant, so every arch glows warm from the lamps hanging inside, and the walls are washed from the quay.
+export function isPier(kind, ring) {
+  if (kind !== 6) return false;
+  let cx = 0, cz = 0, n = 0;
+  for (const p of ring) { cx += p[0]; cz += p[1]; n++; }
+  return Math.hypot(cx / n - 55.5, cz / n - 131.7) < 1.5;
+}
+function archSheet() {
+  const W = 256, H = 256;
+  const stone = document.createElement('canvas'), glow = document.createElement('canvas');
+  stone.width = glow.width = W; stone.height = glow.height = H;
+  const s = stone.getContext('2d'), g = glow.getContext('2d');
+  s.fillStyle = '#d8ccb2'; s.fillRect(0, 0, W, H);
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+  for (let y = 0; y < H; y += 9) { s.fillStyle = 'rgba(90,70,45,.06)'; s.fillRect(0, y, W, 1); }   // render lines
+  // one bay: pilasters at the edges, the arch between them
+  s.fillStyle = '#e6dcc5'; s.fillRect(0, 0, 26, H); s.fillRect(W - 26, 0, 26, H);
+  s.fillStyle = 'rgba(40,30,18,.3)'; s.fillRect(24, 0, 2, H); s.fillRect(W - 26, 0, 2, H);
+  s.fillStyle = '#efe6d2'; s.fillRect(0, 0, W, 18); s.fillStyle = 'rgba(30,22,14,.4)'; s.fillRect(0, 18, W, 3);   // cornice
+  s.fillStyle = '#bfb196'; s.fillRect(0, H - 22, W, 22);                                                          // plinth
+  const x0 = 48, x1 = W - 48, top = 92, r = (x1 - x0) / 2, bot = H - 22;
+  const arch = c => { c.beginPath(); c.moveTo(x0, bot); c.lineTo(x0, top); c.arc((x0 + x1) / 2, top, r, Math.PI, 0); c.lineTo(x1, bot); c.closePath(); };
+  s.fillStyle = '#a99a7c'; s.save(); s.translate(0, 0); s.lineWidth = 14; s.strokeStyle = '#cbbd9f'; arch(s); s.stroke(); s.restore();   // the archivolt
+  s.fillStyle = '#2a1d12'; arch(s); s.fill();
+  // inside: warm light, brightest in the upper half where the pendants hang, glazing bars, a fanlight
+  const gr = g.createLinearGradient(0, top - r, 0, bot);
+  gr.addColorStop(0, 'rgba(255,214,150,.95)'); gr.addColorStop(.55, 'rgba(255,190,115,.8)'); gr.addColorStop(1, 'rgba(200,120,60,.55)');
+  g.fillStyle = gr; arch(g); g.fill();
+  for (const c of [s, g]) {
+    c.fillStyle = c === g ? 'rgba(0,0,0,.85)' : '#3b2c1e';
+    c.fillRect(x0, top + 6, x1 - x0, 4);                                  // transom under the fanlight
+    for (const fx of [x0 + (x1 - x0) / 3, x0 + 2 * (x1 - x0) / 3]) c.fillRect(fx - 2, top + 6, 4, bot - top - 6);
+    for (let k = 0; k < 5; k++) { const a = Math.PI + (k + 1) * Math.PI / 6; c.save(); c.translate((x0 + x1) / 2, top); c.rotate(a); c.fillRect(0, -1.5, r, 3); c.restore(); }   // fanlight spokes
+  }
+  // pendant lamps inside, brighter points
+  for (const px of [x0 + 26, (x0 + x1) / 2, x1 - 26]) { const rg = g.createRadialGradient(px, top + 30, 0, px, top + 30, 12); rg.addColorStop(0, 'rgba(255,240,200,1)'); rg.addColorStop(1, 'rgba(255,200,130,0)'); g.fillStyle = rg; g.fillRect(px - 12, top + 18, 24, 24); }
+  const map = new THREE.CanvasTexture(stone), light = new THREE.CanvasTexture(glow);
+  for (const t of [map, light]) { t.wrapS = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; }
+  return { map, light };
+}
+export function cliffordPier() {
+  const rec = MAP.b.find(b => { const r = []; for (let k = 0; k < b[4].length; k += 2) r.push([b[4][k], b[4][k + 1]]); return isPier(b[0], r); });
+  const group = new THREE.Group(); group.name = 'Clifford Pier';
+  if (!rec) return group;
+  const ring = []; for (let k = 0; k < rec[4].length; k += 2) ring.push(new THREE.Vector2(rec[4][k], rec[4][k + 1]));
+  let a2 = 0; for (let k = 0; k < ring.length; k++) { const p = ring[k], q = ring[(k + 1) % ring.length]; a2 += p.x * q.y - q.x * p.y; }
+  if (a2 < 0) ring.reverse();
+  const ground = Y0 + terrainMetres(ring[0].x, ring[0].y) * M, wallH = 1.0, ridge = rec[3] + 0.05, eave = 0.16;
+  // the long sides: arcades of bays about 5 m wide; the short sides: gables
+  const walls = { p: [], n: [], uv: [] }, gables = [], lamps = [];
+  const centre = ring.reduce((c, p) => c.add(p), new THREE.Vector2()).multiplyScalar(1 / ring.length);
+  for (let k = 0; k < ring.length; k++) {
+    const A = ring[k], B = ring[(k + 1) % ring.length], len = A.distanceTo(B);
+    const nx = (B.y - A.y) / len, nz = -(B.x - A.x) / len;
+    const bays = Math.max(1, Math.round(len / 0.95)), y0 = ground, y1 = ground + wallH;
+    walls.p.push(A.x, y0, A.y, B.x, y1, B.y, B.x, y0, B.y, A.x, y0, A.y, A.x, y1, A.y, B.x, y1, B.y);
+    for (let q = 0; q < 6; q++) walls.n.push(nx, 0, nz);
+    walls.uv.push(0, 0, bays, 1, bays, 0, 0, 0, 0, 1, bays, 1);
+    for (let j = 0; j < bays; j++) if (j % 2 === 0) { const t = (j + 0.5) / bays; lamps.push([A.x + (B.x - A.x) * t + nx * 0.9, Y0 + 0.05, A.y + (B.y - A.y) * t + nz * 0.9]); }
+    if (len < 6) {   // a gable end: the triangle up to the ridge, rendered, with a round window
+      const mid = A.clone().add(B).multiplyScalar(0.5);
+      const tri = new THREE.BufferGeometry();
+      tri.setAttribute('position', new THREE.Float32BufferAttribute([A.x, y1, A.y, B.x, y1, B.y, mid.x, ground + ridge, mid.y], 3));
+      tri.setAttribute('normal', new THREE.Float32BufferAttribute([nx, 0, nz, nx, 0, nz, nx, 0, nz], 3));
+      tri.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 2));
+      gables.push(tri);
+      const rw = new THREE.CircleGeometry(0.13, 24); rw.rotateY(Math.atan2(nx, nz)); rw.translate(mid.x + nx * 0.01, y1 + 0.2, mid.y + nz * 0.01); group.userData.rose = (group.userData.rose || []).concat([rw]);
+    }
+  }
+  const wg = new THREE.BufferGeometry();
+  wg.setAttribute('position', new THREE.Float32BufferAttribute(walls.p, 3));
+  wg.setAttribute('normal', new THREE.Float32BufferAttribute(walls.n, 3));
+  wg.setAttribute('uv', new THREE.Float32BufferAttribute(walls.uv, 2));
+  const { map, light } = archSheet();
+  const warm = [0.95, 0.8, 0.6];
+  const lampList = lamps.map(p => [...p, ...warm, 1.6]);
+  const wallMat = floodlit(new THREE.MeshStandardMaterial({ map, emissive: '#ffffff', emissiveMap: light, emissiveIntensity: 0.9, roughness: 0.85 }), lampList);
+  group.add(new THREE.Mesh(wg, wallMat));
+  const gableMat = floodlit(new THREE.MeshStandardMaterial({ color: '#d8ccb2', roughness: 0.85 }), lampList);
+  group.add(new THREE.Mesh(mergeGeometries(gables), gableMat));
+  if (group.userData.rose) group.add(new THREE.Mesh(mergeGeometries(group.userData.rose), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.1, 0.78, 0.45) })));
+  // the roof: two slopes along the hall's length, overhanging the walls a little, dark slate with the arcade's
+  // light catching the underside of the eaves
+  const lk = ring.map((p, k) => p.distanceTo(ring[(k + 1) % ring.length]));
+  const k0 = lk[0] > lk[1] ? 0 : 1;   // a long side
+  const L0 = ring[k0], L1 = ring[(k0 + 1) % 4], R0 = ring[(k0 + 3) % 4], R1 = ring[(k0 + 2) % 4];
+  const across = R0.clone().sub(L0).normalize(), along = L1.clone().sub(L0).normalize();
+  const ov = (p, sa, sl) => p.clone().addScaledVector(across, sa * eave).addScaledVector(along, sl * eave);
+  const l0 = ov(L0, -1, -1), l1 = ov(L1, -1, 1), r0 = ov(R0, 1, -1), r1 = ov(R1, 1, 1);
+  const m0 = L0.clone().add(R0).multiplyScalar(0.5).addScaledVector(along, -eave), m1 = L1.clone().add(R1).multiplyScalar(0.5).addScaledVector(along, eave);
+  const ye = ground + wallH - 0.04, yr = ground + ridge;
+  const rp = [];
+  const quad = (a, ya, b, yb, c, yc, d, yd) => rp.push(a.x, ya, a.y, b.x, yb, b.y, c.x, yc, c.y, a.x, ya, a.y, c.x, yc, c.y, d.x, yd, d.y);
+  quad(l0, ye, m0, yr, m1, yr, l1, ye); quad(r1, ye, m1, yr, m0, yr, r0, ye);
+  const roof = new THREE.BufferGeometry(); roof.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); roof.computeVertexNormals();
+  const roofMat = new THREE.MeshStandardMaterial({ color: '#3d4442', roughness: 0.7, metalness: 0.1, emissive: '#100c08', side: THREE.DoubleSide });
+  roofMat.onBeforeCompile = sh => {   // standing seams down the slope
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nuniform vec2 alongDir;`).replace('#include <color_fragment>', `#include <color_fragment>
+      float sx = dot(vWp.xz, alongDir) * 9.; float seam = smoothstep(.0, .08, abs(fract(sx) - .5) - .38);
+      diffuseColor.rgb *= .75 + .35 * seam;`);
+    sh.uniforms.alongDir = { value: along.clone() };
+  };
+  group.add(new THREE.Mesh(roof, roofMat));
+  // the quay plinth the hall stands on
+  const shape = new THREE.Shape(ring.map(p => new THREE.Vector2(p.x, -p.y)));
+  const plinth = new THREE.ExtrudeGeometry(shape, { depth: 0.06, bevelEnabled: false }); plinth.rotateX(-Math.PI / 2); plinth.translate(0, ground - 0.02, 0);
+  plinth.scale(1, 1, 1);
+  group.add(new THREE.Mesh(plinth, new THREE.MeshStandardMaterial({ color: '#8d877d', roughness: 0.8 })));
+  // ceiling seen through the arches: warm-lit underside
+  const ceil = new THREE.ShapeGeometry(shape); ceil.rotateX(Math.PI / 2); ceil.translate(0, ground + wallH - 0.02, 0);
+  group.add(new THREE.Mesh(ceil, new THREE.MeshBasicMaterial({ color: '#4a3020', side: THREE.DoubleSide })));
+  group.userData.lamps = lamps;
+  return group;
+}
+
 export function civicDistrict() {
   const root = new THREE.Group(); root.name = 'Civic District: City Hall and the former Supreme Court';
   const stoneWalls = stoneBuildings(); root.add(stoneWalls.group);
+  const pier = cliffordPier(); root.add(pier);
   // City Hall: front along the Padang, 18 columns over the middle of the facade
   const ch = portico([-70.9, 217.7], [-46.0, 220.3], 0.2, 0.8, { n: 18, podium: 0.62, colH: 1.95, r: 0.115, depth: 0.95, entab: 0.32, attic: 0.3 });
   // the former Supreme Court: its portico on the Padang side, with a pediment
@@ -226,7 +346,7 @@ export function civicDistrict() {
   const housing = new THREE.MeshStandardMaterial({ color: '#2d2e30', roughness: 0.6, metalness: 0.3 });
   const lens = new THREE.MeshBasicMaterial({ color: '#fff1d6' });
   const hs = [], ls = [];
-  for (const [x, , z] of [...stoneLamps, ...stoneWalls.lamps]) {
+  for (const [x, , z] of [...stoneLamps, ...stoneWalls.lamps, ...(pier.userData.lamps || [])]) {
     const h = new THREE.BoxGeometry(0.12, 0.05, 0.08); h.translate(x, Y0 + 0.025, z); hs.push(h);
     const l = new THREE.PlaneGeometry(0.08, 0.05); l.rotateX(-Math.PI / 2); l.translate(x, Y0 + 0.052, z); ls.push(l);
   }

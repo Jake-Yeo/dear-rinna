@@ -24,12 +24,22 @@ export function singaporeFlyer(scale) {
       roughness,
       metalness: 0.46,
     });
-  const silver = metal('#b9c5cc', '#838ca6', 0.24);
-  const blue = metal('#ccd1ee', '#9f8bff', 1.65);
+  const silver = metal('#9aa6ae', '#5c6478', 0.1);
+  // The rim's LED strings: at night the whole rim is traced in light that slowly changes colour (white, ice
+  // blue, violet, back to white), dots close enough to read as a line from across the bay
+  const blue = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 0.9, 1.1) });
+  const ledMat = new THREE.PointsMaterial({ color: new THREE.Color(2.2, 2.2, 2.6), size: 0.16, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  // the columns are floodlit from their feet, brightest low down
+  const column = metal('#a4adb8', '#9fb2d6', 0.55);
+  column.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvH = position.y;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= .15 + 1.6 * exp(-vH / 5.);');
+  };
   const rail = metal('#a5aeba', '#737f9f', 0.4);
   const mullion = metal('#678092', '#61778a', 0.42);
   const deck = metal('#999389', '#413e37', 0.28, .82);
-  const glass = metal('#2b464e', '#324852', 0.27, 0.12);
+  // the cabins are lit inside: cool white light through the glass all round
+  const glass = metal('#2c4652', '#a9d4f2', 0.3, 0.12);
   function rod(a, b, r1, r2 = r1, sides = 8) {
     const dir = new THREE.Vector3().subVectors(b, a);
     const geom = new THREE.CylinderGeometry(r2, r1, dir.length(), sides);
@@ -63,13 +73,18 @@ export function singaporeFlyer(scale) {
   }
   batch(rotor, rim, silver);
   batch(rotor, lamps, blue);
+  const leds = [];
+  for (let i = 0; i < 420; i++) { const a = (i / 420) * tau; for (const z of [-depth, depth]) { const q = point(a, radius + 0.1, z); leds.push(q.x, q.y, q.z); } }
+  for (let i = 0; i < 112; i += 2) { const q = point((i / 112) * tau, offset - 0.08, 0); leds.push(q.x, q.y, q.z); }
+  const ledGeo = new THREE.BufferGeometry(); ledGeo.setAttribute('position', new THREE.Float32BufferAttribute(leds, 3));
+  rotor.add(new THREE.Points(ledGeo, ledMat));
   rotor.add(
     new THREE.LineSegments(
       new THREE.BufferGeometry().setFromPoints(cables),
       new THREE.LineBasicMaterial({
         color: '#556072',
         transparent: true,
-        opacity: 0.28,
+        opacity: 0.16,
         depthWrite: false,
       }),
     ),
@@ -106,7 +121,7 @@ export function singaporeFlyer(scale) {
         );
       }
   }
-  batch(g, columns, silver);
+  batch(g, columns, column);
   batch(g, stays, rail);
 
   // The cabin shell has glazed curved sides and circular end windows. Roof, sill, hoops,
@@ -200,6 +215,10 @@ export function singaporeFlyer(scale) {
   g.userData.update = (t) => {
     const angle = (t * tau) / 1800;
     rotor.rotation.z = angle;
+    // the colour show: a slow cycle between white, ice blue and violet
+    const k = (Math.sin(t * 0.07) + 1) / 2, v = (Math.sin(t * 0.07 + 2.1) + 1) / 2;
+    blue.color.setRGB(0.75 + 0.2 * v, 0.8 + 0.1 * k - 0.25 * v, 1.1);
+    ledMat.color.setRGB(1.6 + 0.8 * v, 1.9 + 0.3 * k - 0.9 * v, 2.6);
     for (let i = 0; i < 28; i++) {
       const a = (i * tau) / 28 + angle;
       transform.makeTranslation(offset * Math.cos(a), hubY + offset * Math.sin(a), 0);

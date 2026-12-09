@@ -9,7 +9,7 @@ import { streetNetwork, inRing } from './streets.js';
 import { terrainMetres } from './relief.js';
 import { cityMaps } from './ground.js';
 import { lauPaSat } from './laupasat.js';
-import { isCivic } from './civic.js';
+import { isCivic, isPier } from './civic.js';
 import MAP from './data/marina.json';
 
 export { MAP };
@@ -93,7 +93,30 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
   const red = [];
 
   // Outward-facing vertical wall section along a surveyed footprint edge.
+  // Many footprints in the map overlap exactly: a building's outline and its building:parts are both mapped,
+  // so two facades would be drawn in the same plane and fight for every pixel (windows flickering in and out
+  // as the camera moves). Every wall is checked against those already placed on the same line facing the same
+  // way: heights already covered are cut out, and a wall that only partly overlaps is set a hair in front.
+  const walls = new Map();
   const quad = (B, a, b, y0, y1, seed, top = y1, base = y0, push = 0) => {
+    const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
+    if (len < 1e-4 || y1 - y0 < 1e-4) return;
+    const ux = dx / len, uz = dz / len, ang = Math.round(Math.atan2(uz, ux) * 180 / Math.PI * 2);
+    const off = Math.round((a[0] * uz - a[1] * ux) * 40), key = ang + ':' + off;
+    const t0 = a[0] * ux + a[1] * uz, t1 = t0 + len;
+    const list = walls.get(key) || []; walls.set(key, list);
+    const near = [...list, ...(walls.get(ang + ':' + (off - 1)) || []), ...(walls.get(ang + ':' + (off + 1)) || [])];
+    let spans = [[y0, y1]], nudge = 0;
+    for (const w of near) {
+      const over = Math.min(t1, w.t1) - Math.max(t0, w.t0);
+      if (over <= 0.02) continue;
+      if (over >= (t1 - t0) - 0.05) {                               // this wall lies wholly within one already placed
+        spans = spans.flatMap(([s0, s1]) => (w.y1 <= s0 || w.y0 >= s1) ? [[s0, s1]] : [[s0, Math.max(s0, w.y0)], [Math.min(s1, w.y1), s1]].filter(([u, v]) => v - u > 1e-3));
+      } else if (Math.min(y1, w.y1) - Math.max(y0, w.y0) > 1e-3) nudge = Math.max(nudge, (w.n || 0) + 0.012);
+    }
+    for (const [s0, s1] of spans) { list.push({ t0, t1, y0: s0, y1: s1, n: nudge }); emit(B, a, b, s0, s1, seed, top, base, push + nudge); }
+  };
+  const emit = (B, a, b, y0, y1, seed, top = y1, base = y0, push = 0) => {
     let [ax, az] = a, [bx, bz] = b;
     let nx = bz - az, nz = -(bx - ax); const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
     ax += nx * push; az += nz * push; bx += nx * push; bz += nz * push;
@@ -115,7 +138,7 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
       let cx = 0, cz = 0; for (const [px, pz] of out) { cx += px; cz += pz; } cx /= out.length; cz /= out.length;
       if (Math.hypot(cx + 38.45, cz - 223.1) < 1.2 && out.length > 8) continue;
     }
-    if (isCivic(kind, out)) continue;                                // City Hall and the Supreme Court: stone, in civic.js
+    if (isCivic(kind, out) || isPier(kind, out)) continue;                                // City Hall and the Supreme Court: stone, in civic.js
     const hs = (holes || []).map(h => { const p = ring(h); if (area(p) > 0) p.reverse(); return p; });
     const terrain = terrainMetres(out[0][0], out[0][1]) / MAP.S;
     const y0 = LAND_Y + terrain + base - 0.05, y1 = LAND_Y + terrain + top;
@@ -216,7 +239,7 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
     for (let [a, b, c] of tris) {
       const A = all[a], Bv = all[b], C = all[c];
       if ((Bv[1] - A[1]) * (C[0] - A[0]) - (Bv[0] - A[0]) * (C[1] - A[1]) < 0) [b, c] = [c, b];   // wound to face up
-      for (const k of [a, b, c]) { RB.p.push(all[k][0], y1, all[k][1]); RB.n.push(0, 1, 0); RB.s.push(seed); RB.t.push(y1); RB.b.push(y0); }
+      for (const k of [a, b, c]) { RB.p.push(all[k][0], y1 + (id % 5) * 0.006, all[k][1]); RB.n.push(0, 1, 0); RB.s.push(seed); RB.t.push(y1); RB.b.push(y0); }
     }
     // Flat roofs retain their plant rooms and aviation beacons.
     let cx = 0, cz = 0, minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;

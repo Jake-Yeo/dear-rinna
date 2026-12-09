@@ -579,7 +579,7 @@ function buildRoutes() {
     view([-4.6, 10, 225], [-2, 10.5, 228], [30, 5, 245], [31, 5.5, 248], 'Boat Quay, on the Singapore River'),
     view([165.4, 11, 173.8], [167, 12, 172.5], [146.3, 4, 162.8], [146.3, 4.5, 162.8], 'Lau Pa Sat'),
     view([-54.3, 7, 190.5], [-56, 7.5, 194], [-48, 6, 226], [-49, 6.5, 226], 'The Padang'),
-    view([-3, 42.4, -10.2], [-1.5, 42.5, -10.0], [60, 34, 140], [70, 34.5, 136], 'On top of Marina Bay Sands'),   // the infinity pool and the city
+    view([-3, 42.1, -9.3], [-1.5, 42.15, -9.2], [60, 37, 140], [70, 37.5, 136], 'On top of Marina Bay Sands'),   // the infinity pool and the city
     view([-35.5, 42.9, -11.8], [-36.2, 43, -11.4], [-200, 22, 400], [-215, 22, 392], 'The SkyPark, looking out over the island'),
     view([-30, 64, 200], [-26, 66, 194], [0, 30, -12], [2, 32, -12]),                                 // the whole bay from above
   ];

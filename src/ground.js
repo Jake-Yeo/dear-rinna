@@ -105,7 +105,9 @@ function paint() {
     glow(x+armX*.6,z+armZ*.6,4.5,rgb,.40);
     glow(x+armX*.95,z+armZ*.95,1.7,rgb,.19);
   }
-  for (const [x,z] of promenadeLamps) glow(x,z, 2.9, '255,222,181', 0.32);
+  // (pools tight round each post: the painted map is too coarse for more than a hint of each, and the nearby lamps
+  // are lit for real in the shader, so a wide glow here only smears the pools into a continuous band)
+  for (const [x,z] of promenadeLamps) glow(x,z, 1.5, '255,214,165', 0.26);
   for (const [x,z,h] of MAP.marks.supertrees) {
     for(let j=0;j<3;j++) {
       const a=j*Math.PI*2/3;
@@ -126,7 +128,7 @@ function paint() {
       for(let k=0;k<count;k++) {
         if ((seed*13+j*7+k*19)%11<4) continue;
         const t=(k+.5)/count;
-        glow(ax+(bx-ax)*t,az+(bz-az)*t,2.1,tint,.17);
+        glow(ax+(bx-ax)*t,az+(bz-az)*t,1.3,tint,.14);
       }
     }
   }

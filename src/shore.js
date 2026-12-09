@@ -65,7 +65,16 @@ export function createShore(scene) {
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 bankPos; uniform sampler2D bankLight; uniform vec3 bounds;')
       .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
         vec3 spill=texture2D(bankLight,(bankPos.xz-bounds.xy)/bounds.z).rgb;
-        reflectedLight.indirectDiffuse+=diffuseColor.rgb*spill*(.65+smoothstep(-.3,.76,bankPos.y));`);
+        reflectedLight.indirectDiffuse+=diffuseColor.rgb*spill*(.65+smoothstep(-.3,.76,bankPos.y));`)
+      // granite blocks in courses with dark joints, a pale coping along the top, and the wet, dark tide band
+      .replace('#include <color_fragment>',`#include <color_fragment>
+        float run=(bankPos.x+bankPos.z)*1.6, row=floor((bankPos.y+.4)/.19);
+        float jy=abs(fract((bankPos.y+.4)/.19)-.5), jx=abs(fract(run*.55+row*.5)-.5);
+        float fw=fwidth((bankPos.y+.4)/.19)+1e-4, joint=smoothstep(.5-fw*1.5,.5-fw*.2,max(jy,jx));
+        float tone=.82+.3*fract(sin(dot(vec2(floor(run*.55+row*.5),row),vec2(12.9898,78.233)))*43758.5453);
+        diffuseColor.rgb*=tone*mix(1.,.45,joint);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.75,.7),smoothstep(.66,.69,bankPos.y));
+        diffuseColor.rgb*=mix(.35,1.,smoothstep(-.1,.18,bankPos.y));`);
   };
   const quay = new THREE.Mesh(wallGeo,quayMat); quay.receiveShadow=true; root.add(quay);
 
