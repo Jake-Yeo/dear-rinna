@@ -14,8 +14,8 @@ const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 const LAND_Y = 0.75;
 
 // per road class (0 expressway … 3 small street): cars per unit of lane, speed in units a second
-const DENSITY = [1 / 3.2, 1 / 5, 1 / 8, 1 / 13];
-const SPEED = [3.6, 2.6, 2.0, 1.5];
+const DENSITY = [1 / 3.2, 1 / 5, 1 / 8, 1 / 13, 1 / 26, 1 / 75];
+const SPEED = [3.6, 2.6, 2.0, 1.5, 1.1, .68];
 const SEGS = 256;   // longest road the search handles; longer ones are split
 
 export function createTraffic(scene) {

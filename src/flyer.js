@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import landscape from './data/landscape.json';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // Allsop, Dallard & McNiven, "The Singapore Flyer and Design of Giant Observation Wheels",
@@ -27,8 +28,8 @@ export function singaporeFlyer(scale) {
   const blue = metal('#ccd1ee', '#9f8bff', 1.65);
   const rail = metal('#a5aeba', '#737f9f', 0.4);
   const mullion = metal('#678092', '#61778a', 0.42);
-  const deck = metal('#89939a', '#485461', 0.35);
-  const glass = metal('#365464', '#647f91', 0.68, 0.12);
+  const deck = metal('#999389', '#413e37', 0.28, .82);
+  const glass = metal('#2b464e', '#324852', 0.27, 0.12);
   function rod(a, b, r1, r2 = r1, sides = 8) {
     const dir = new THREE.Vector3().subVectors(b, a);
     const geom = new THREE.CylinderGeometry(r2, r1, dir.length(), sides);
@@ -66,9 +67,9 @@ export function singaporeFlyer(scale) {
     new THREE.LineSegments(
       new THREE.BufferGeometry().setFromPoints(cables),
       new THREE.LineBasicMaterial({
-        color: '#686e87',
+        color: '#556072',
         transparent: true,
-        opacity: 0.43,
+        opacity: 0.28,
         depthWrite: false,
       }),
     ),
@@ -154,60 +155,47 @@ export function singaporeFlyer(scale) {
     g.add(m);
     return m;
   });
-  function terrace(rx, rz, innerX, innerZ, y) {
-    const shape = new THREE.Shape();
-    shape.absellipse(0, 0, rx, rz, 0, tau);
-    const court = new THREE.Path();
-    court.absellipse(0, 0, innerX, innerZ, 0, tau, true);
-    shape.holes.push(court);
-    return new THREE.ExtrudeGeometry(shape, { depth: 0.14, bevelEnabled: false, curveSegments: 48 })
-      .rotateX(-Math.PI / 2)
-      .translate(0, y, 0);
+  const rings=landscape.flyer.slabs.map(flat=>{
+    const r=[];for(let i=0;i<flat.length;i+=2)r.push(new THREE.Vector2(flat[i],-flat[i+1]));
+    return r;
+  });
+  const courtyard=new THREE.Path();
+  courtyard.absellipse(0,0,4.25,2.15,0,tau,true);
+  function slab(outer,inner,y,thickness){
+    const shape=new THREE.Shape(outer);shape.holes.push(inner);
+    return new THREE.ExtrudeGeometry(shape,{depth:thickness,bevelEnabled:false,curveSegments:32})
+      .rotateX(-Math.PI/2).translate(0,y,0);
   }
-  const floors = [],
-    posts = [],
-    windows = [],
-    storefronts = [],
-    garden = [];
-  for (let floor = 0; floor < 3; floor++) {
-    const y = 0.76 + floor * 0.73,
-      rx = 14.8 - floor * 0.6,
-      rz = 8.7 - floor * 0.43;
-    floors.push(terrace(rx, rz, 4.3, 2.1, y + 0.63));
-    for (let j = 0; j < 84; j++) {
-      const a = (j / 84) * tau,
-        x = Math.cos(a) * (rx - 0.39),
-        z = Math.sin(a) * (rz - 0.39);
-      posts.push(new THREE.CylinderGeometry(0.055, 0.065, 0.65, 6).translate(x, y + 0.32, z));
-      const middle = ((j + 0.5) / 84) * tau;
-      // Recess the shops behind the columns. Individual glazed bays reveal the
-      // circulation gallery and give the terminal three distinct occupied floors.
-      const front = new THREE.BoxGeometry(0.65, 0.46, 0.055);
-      front.rotateY(-Math.atan2(rz * Math.cos(middle), -rx * Math.sin(middle)));
-      front.translate(Math.cos(middle) * (rx - 1.05), y + 0.28, Math.sin(middle) * (rz - 1.05));
-      storefronts.push(front);
-      if (floor === 2 && j % 3) {
-        const planting = new THREE.SphereGeometry(1, 8, 5).scale(0.36, 0.18, 0.29);
-        planting.translate(Math.cos(a) * (rx - 0.78), y + 0.81, Math.sin(a) * (rz - 0.78));
-        garden.push(planting);
+  const floors=[], posts=[], storefronts=[], fascia=[], planting=[], fixtures=[];
+  for(let floor=0;floor<3;floor++){
+    const outline=rings[floor], y=.76+floor*.73;
+    floors.push(slab(outline,courtyard,y+.62,.12));
+    const inset=new THREE.Path(rings[floor+1]);
+    planting.push(slab(outline,inset,y+.741,.025));
+    for(let i=0;i<outline.length;i++){
+      const a=outline[i], b=outline[(i+1)%outline.length];
+      const dx=b.x-a.x, dz=a.y-b.y, len=a.distanceTo(b);
+      if(len<.05)continue;
+      const n=Math.max(1,Math.round(len/.76));
+      const cs=new THREE.Vector2(a.x+b.x,-a.y-b.y).normalize();
+      for(let j=0;j<n;j++){
+        const t=(j+.5)/n, x=a.x+dx*t,z=-a.y+dz*t,angle=-Math.atan2(dz,dx);
+        posts.push(new THREE.BoxGeometry(.056,.63,.075).rotateY(angle).translate(x-cs.x*.14,y+.31,z-cs.y*.14));
+        storefronts.push(new THREE.BoxGeometry(len/n*.91,.47,.045).rotateY(angle).translate(x-cs.x*.49,y+.27,z-cs.y*.49));
+        if(j%3===1)fixtures.push(new THREE.BoxGeometry(len/n*.48,.018,.04).rotateY(angle).translate(x-cs.x*.34,y+.57,z-cs.y*.34));
       }
-      if ((j + floor * 3) % 9 < 6) {
-        const b = ((j + 0.85) / 84) * tau;
-        windows.push(
-          rod(
-            new THREE.Vector3(x, y + 0.53, z),
-            new THREE.Vector3(Math.cos(b) * (rx - 0.39), y + 0.53, Math.sin(b) * (rz - 0.39)),
-            0.044,
-          ),
-        );
-      }
+      fascia.push(new THREE.BoxGeometry(len,.064,.048).rotateY(-Math.atan2(dz,dx)).translate((a.x+b.x)/2,y+.68,-(a.y+b.y)/2));
     }
   }
-  batch(g, storefronts, metal('#414e54', '#bca078', 0.3, 0.21));
-  batch(g, garden, metal('#385140', '#28392a', 0.47, 0.83));
-  batch(g, floors, deck);
-  batch(g, posts, mullion);
-  batch(g, windows, metal('#cabba1', '#ffca89', 0.8));
+  const roofBed=[];
+  for(let i=0;i<landscape.flyer.planting.length;i+=2)roofBed.push(new THREE.Vector2(landscape.flyer.planting[i],-landscape.flyer.planting[i+1]));
+  const innerGarden=new THREE.Path();innerGarden.absellipse(0,0,5.6,3.45,0,tau,true);
+  planting.push(slab(roofBed,innerGarden,2.98,.09));
+  batch(g,floors,deck);batch(g,posts,mullion);
+  batch(g,storefronts,metal('#454648','#968466',.31,.27));
+  batch(g,planting,metal('#465f3a','#273b23',.49,.9));
+  batch(g,fascia,metal('#aa9e88','#705d42',.31));
+  batch(g,fixtures,metal('#f2c38e','#ffe0a4',1.2));
   const transform = new THREE.Matrix4();
   g.userData.update = (t) => {
     const angle = (t * tau) / 1800;

@@ -1,6 +1,6 @@
 // The ground at night, painted once at load from the real map: asphalt roads with their lane lines, pavements
 // round every building, lawns and parks, promenades, and a warm pool of light under every street lamp.
-// Beyond the painted area (the far city) the shader makes up the same kind of ground, with lamps scattered on it.
+// Beyond the detailed area, a baked OSM district map carries the street and land-use pattern to the horizon.
 import * as THREE from 'three';
 import landscape from './data/landscape.json';
 import { MAP } from './osmcity.js';
@@ -14,6 +14,8 @@ const P = (x, z) => [px(x - X0), px(z - Z0)];
 function paint() {
   const c = document.createElement('canvas'); c.width = c.height = N;
   const g = c.getContext('2d');
+  const localBuildings = MAP.b.filter(([, , , ,ring]) =>
+    ring.some((x,i) => i%2===0 && x>=X0-4 && x<=X0+SPAN+4 && ring[i+1]>=Z0-4 && ring[i+1]<=Z0+SPAN+4));
   const pairs = a => { const o = []; for (let i = 0; i < a.length; i += 2) o.push([a[i], a[i + 1]]); return o; };
   const poly = (pts, close = true) => { g.beginPath(); pts.forEach(([x, z], i) => { const [u, v] = P(x, z); i ? g.lineTo(u, v) : g.moveTo(u, v); }); if (close) g.closePath(); };
 
@@ -30,12 +32,22 @@ function paint() {
   // pavements round the buildings: a lighter band along every wall
   g.lineJoin = 'round';
   g.strokeStyle = '#1c1b20'; g.lineWidth = px(2.2);
-  for (const b of MAP.b) { poly(pairs(b[4])); g.stroke(); }
+  for (const b of localBuildings) { poly(pairs(b[4])); g.stroke(); }
   // contact shadows: the ground darkens softly where it meets every building (light can't reach into the corner)
-  g.save(); g.shadowColor = 'rgba(0,0,0,0.85)'; g.shadowBlur = px(2.4);
-  g.fillStyle = '#0a0a0c';
-  for (const b of MAP.b) { poly(pairs(b[4])); g.fill(); }
-  g.restore();
+  const footprint = document.createElement('canvas');
+  footprint.width=footprint.height=N;
+  const silhouette=footprint.getContext('2d');
+  silhouette.fillStyle='#0a0a0c';
+  for (const [, , , ,outer,holes] of localBuildings) {
+    silhouette.beginPath();
+    for(const ring of [outer,...(holes||[])]) pairs(ring).forEach(([x,z],i)=>{
+      const [u,v]=P(x,z);
+      if(i) silhouette.lineTo(u,v); else silhouette.moveTo(u,v);
+    });
+    silhouette.fill('evenodd');
+  }
+  g.save(); g.shadowColor='rgba(0,0,0,.82)';g.shadowBlur=px(2.4);
+  g.drawImage(footprint,0,0);g.restore();
   // footpaths, promenades and plazas (from the map, when it has them)
   for (const [kind, w, flat] of landscape.paths) {
     g.strokeStyle = kind === 1 ? '#3a3636' : '#302f35'; g.lineWidth = px(w); g.lineCap = 'round';
@@ -76,7 +88,7 @@ function paint() {
   }
   // Light leaving the street-level glazing lands on adjoining paving. Use only
   // ground-level footprints, so stacked building parts cannot duplicate a lobby.
-  for (const [kind, seed, bottom, top, ring] of MAP.b) {
+  for (const [kind, seed, bottom, top, ring] of localBuildings) {
     if (bottom > .1 || top < 4 || kind > 7) continue;
     const tint = kind >= 6 || seed % 3 === 0 ? '251,197,138' : '222,224,205';
     const points = pairs(ring);
@@ -102,14 +114,16 @@ function paint() {
   // how built-up each spot is: footprints, blurred, so narrow streets between big blocks read as enclosed
   const dc = document.createElement('canvas'); dc.width = dc.height = N / 8;
   const dx = dc.getContext('2d'); dx.fillStyle = '#000'; dx.fillRect(0, 0, N / 8, N / 8);
-  dx.filter = 'blur(3px)'; dx.fillStyle = '#fff';
-  for (const b of MAP.b) { dx.beginPath(); pairs(b[4]).forEach(([x, z], i) => { const u = P(x, z)[0] / 8, v = P(x, z)[1] / 8; i ? dx.lineTo(u, v) : dx.moveTo(u, v); }); dx.closePath(); dx.fill(); }
+  const mask=document.createElement('canvas'); mask.width=mask.height=N/8;
+  const mc=mask.getContext('2d'); mc.drawImage(footprint,0,0,mask.width,mask.height);
+  mc.globalCompositeOperation='source-in'; mc.fillStyle='#fff'; mc.fillRect(0,0,mask.width,mask.height);
+  dx.filter='blur(3px)'; dx.drawImage(mask,0,0);
   DENSITY = new THREE.CanvasTexture(dc); DENSITY.flipY = false;
   // A height field for reflected sight lines between local towers. Store the
   // tallest roof last and preserve courtyards so rays can pass through them.
   const hc=document.createElement('canvas'); hc.width=hc.height=1024;
   const hctx=hc.getContext('2d');
-  const roofs=MAP.b.map(([kind,seed,,top,ext,holes])=>({kind,seed,top,ext,holes}));
+  const roofs=localBuildings.map(([kind,seed,,top,ext,holes])=>({kind,seed,top,ext,holes}));
   for(const [i,ext] of landscape.mbfc.entries()) roofs.push({kind:0,seed:42+i*31,top:[186.1,245,240][i]/MAP.S,ext});
   for(const {kind,seed,top,ext,holes} of roofs.sort((a,b)=>a.top-b.top)){
     hctx.fillStyle='rgb('+[Math.min(255,Math.ceil((top+.75)*3)),seed%251+1,kind+1].join(',')+')';
@@ -155,23 +169,21 @@ export function groundMaterial() {
       #include <shadowmap_pars_fragment>
       #include <shadowmask_pars_fragment>
       ${pointIrradiance}
-      uniform sampler2D map, scans; uniform vec3 region;
+      uniform sampler2D map, scans, districts; uniform vec3 region;
       varying vec3 vW;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
       void main() {
         vec2 uv = (vW.xz - region.xy) / region.z;
         vec3 painted = texture2D(map, uv).rgb;
-        // beyond the painted map: city ground with a lamp now and then
-        vec2 cell = floor(vW.xz / 7.), f = fract(vW.xz / 7.) - 0.5;
-        float lamp = step(0.55, h(cell)) * smoothstep(0.5, 0.0, length(f));
-        vec3 far = vec3(0.016, 0.016, 0.02) + vec3(0.22, 0.12, 0.05) * lamp * lamp;
+        vec2 districtUV = vW.xz / 6400. + .5;
+        vec3 far = texture2D(districts, clamp(districtUV,.001,.999)).rgb;
         float inside = smoothstep(0., 0.03, min(min(uv.x, uv.y), min(1. - uv.x, 1. - uv.y)));
         vec3 col = mix(far, painted, inside);
         // the moon's shadows: buildings and trees darken the ground behind them (the lamp pools still glow)
         float lum = dot(col, vec3(0.3, 0.55, 0.15));
         float sh = getShadowMask();
         col *= mix(mix(0.5, 1.0, sh), 1.0, smoothstep(0.08, 0.3, lum));
-        col += vec3(0.008, 0.01, 0.016) * sh;   // open ground catches a little cool moonlight; shade is where it doesn't
+        col += vec3(0.0016, 0.0022, 0.003) * sh * inside;   // open ground catches a little cool moonlight; shade is where it doesn't
         // Scanned paving and turf use their physical tile sizes. Mipmaps integrate
         // them at grazing angles; individual grains disappear naturally in the distance.
         vec3 tile = texture2D(scans, vW.xz / .47).rgb;
@@ -179,10 +191,15 @@ export function groundMaterial() {
         col *= mix(.69 + .57 * tile.g, .60 + .75 * tile.b, lawn);
         col += pointIrradiance(vW,vec3(0.,1.,0.)) * mix(vec3(.11,.095,.08),vec3(.036,.066,.037),lawn);
         gl_FragColor = vec4(col, 1.);
-        #include <colorspace_fragment>
         #include <fog_fragment>
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   });
+  const districts = surfaceTexture('districts');
+  districts.flipY = false;
+  districts.colorSpace = THREE.SRGBColorSpace;
+  m.uniforms.districts = {value:districts};
   m.uniforms.scans = { value: surfaceTexture('ground-scans') };
   m.userData.shadows = true;
   return m;

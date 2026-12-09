@@ -41,11 +41,11 @@ function trunkMaterial(y0) {
         float r = h(cell), r2 = h(cell + 17.);
         vec3 leaf = mix(vec3(0.02, 0.05, 0.03), vec3(0.04, 0.09, 0.05), r);
         vec3 flower = r2 < 0.5 ? vec3(0.55, 0.12, 0.35) : r2 < 0.8 ? vec3(0.6, 0.38, 0.08) : vec3(0.3, 0.2, 0.55);
-        vec3 panel = mix(leaf, flower, step(0.9, r) * 0.8);
+        vec3 panel = mix(leaf, flower, step(0.96, r) * 0.40);
         // uplight from the foot, strongest low down and on the side its spotlights face
         float up = exp(-y * 2.6) * (0.75 + 0.25 * cos(a * 6.2831853 * 3.));
         vec3 light = tint * up;
-        vec3 col = panel * (0.5 + 1.8 * up) + light * 0.35;
+        vec3 col = panel * (0.5 + 1.8 * up) + light * 0.09;
         vec3 frameC = vec3(0.32, 0.17, 0.1) * (0.45 + 1.4 * up) + light * 0.5;
         col = mix(col, frameC, steel);
         col *= 0.8 + 0.2 * clamp(dot(vN, normalize(vec3(0.3, 0.2, 1.))), 0., 1.);
@@ -87,10 +87,10 @@ function supertree(H, R, mats) {
       }
     }
   }
-  for(let i=0;i<115;i++){
+  for(let i=0;i<168;i++){
     const y=.06+random()*y0*.92, angle=i*2.39996+Math.sin(y*1.6)*.5;
     const rad=rAt(y)+.045;
-    rosette(Math.cos(angle)*rad,y,Math.sin(angle)*rad,.095+random()*.11,angle);
+    rosette(Math.cos(angle)*rad,y,Math.sin(angle)*rad,.18+random()*.19,angle);
   }
   const bedRadius=1.20+H*.037;
   for(let i=0;i<68;i++){
@@ -100,14 +100,14 @@ function supertree(H, R, mats) {
   const leafGeo=new THREE.BufferGeometry();
   leafGeo.setAttribute('position',new THREE.Float32BufferAttribute(leaves,3));
   leafGeo.setAttribute('color',new THREE.Float32BufferAttribute(foliage,3));leafGeo.computeVertexNormals();
-  g.add(new THREE.Mesh(leafGeo,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,emissive:'#152319'})));
+  g.add(new THREE.Mesh(leafGeo,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,emissive:'#243523'})));
   const bed = new THREE.CylinderGeometry(bedRadius,bedRadius+.025,.11,48);
   bed.translate(0,.055,0);
   g.add(new THREE.Mesh(bed,new THREE.MeshStandardMaterial({color:'#4c4538',roughness:.86,emissive:'#27231b'})));
   const stone = new THREE.TorusGeometry(bedRadius,.052,6,64).rotateX(Math.PI/2).translate(0,.1,0);
   g.add(new THREE.Mesh(stone,new THREE.MeshStandardMaterial({color:'#a49a8a',roughness:.69,emissive:'#463d39'})));
   // the trunk's frame: members spiralling up both ways (they cross in diamonds), and a ring every so often
-  const NM = 12, turn = 0.55, rm = 0.022 + H * 0.0018;
+  const NM = 12, turn = 0.55, rm = 0.016 + H * 0.0015;
   for (const dir of [1, -1]) for (let i = 0; i < NM; i++) {
     const pts = [];
     for (let k = 0; k <= 16; k++) {

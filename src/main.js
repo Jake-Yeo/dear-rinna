@@ -52,13 +52,16 @@ try {
 // If her phone can't keep up it steps down a notch at a time, and back up if it has room to spare.
 let quality = 1;
 const Q_MIN = PIXEL ? 300 / 420 : 0.5;
-const pixelRatio = (w, h) => PIXEL ? Math.min(1, ((w < h ? 420 : 800) * quality) / w) : Math.min(window.devicePixelRatio || 1, 1.75) * quality;
+const pixelRatio = (w, h) => PIXEL ? Math.min(1, ((w < h ? 420 : 800) * quality) / w) : Math.max(1, Math.min(window.devicePixelRatio || 1, 1.75) * quality);
 function applyQuality() {
   const { w, h } = size();
   renderer.setDrawingBufferSize(w, h, pixelRatio(w, h));
   renderer.getDrawingBufferSize(bufferSize);
   composer.setSize(bufferSize.x, bufferSize.y);
   bay.traffic?.resize(bufferSize.y);
+  const mirror = bay.water.getRenderTarget();
+  const factor = .28 + .30 * quality;
+  mirror.setSize(Math.max(256,Math.round(w*factor)),Math.max(256,Math.round(h*factor)));
 }
 let perfT = 0, perfN = 0, perfGood = 0, perfWait = 4;
 function watchPerformance(rawDt) {
@@ -77,7 +80,7 @@ renderer.setDrawingBufferSize(initialSize.w, initialSize.h, pixelRatio(initialSi
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 // real shadows from the moon, drawn once when everything has arrived (nothing that casts them moves)
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
 renderer.toneMappingExposure = 0.95;
 
@@ -129,7 +132,7 @@ const audio = createAudio();
   lanterns.releaseAt = p => { audio.whoosh(); releaseAt(p); };
 }
 
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: PIXEL ? 0 : 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: PIXEL ? 0 : 2 }));
 // Size the passes in drawing-buffer pixels so resizing allocates each target once.
 composer.setPixelRatio(1);
 composer.addPass(new RenderPass(scene, camera));

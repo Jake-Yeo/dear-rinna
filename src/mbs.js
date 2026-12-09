@@ -108,6 +108,13 @@ export function makeMBS({ WS = 2.6 } = {}) {
     geo.rotateY(-Math.PI / 2);
     geo.translate(tx + W / 2, 0, 0);
     geo.setAttribute('bseed', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count).fill(17 + i * 31), 1));
+    const positions = geo.attributes.position;
+    const hotelUV = [];
+    for (let j = 0; j < positions.count; j++) {
+      const across = THREE.MathUtils.clamp((positions.getX(j)-tx)/W+.5,.002,.998);
+      hotelUV.push(i+across, THREE.MathUtils.clamp(positions.getY(j)/H,.002,.998));
+    }
+    geo.setAttribute('hotelUV',new THREE.Float32BufferAttribute(hotelUV,2));
     tgeos.push(fanTower(geo,tx,i));
     // white frames down both edges of the west face, as in every photo
     for (const sx of [-1, 1]) {

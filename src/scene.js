@@ -5,6 +5,7 @@ import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { artScienceMuseum } from './museum.js';
 import { bayfront } from './bayfront.js';
+import landscape from './data/landscape.json';
 import { createShore, createForeground } from './shore.js';
 import { makeMBS as buildMBS } from './mbs.js';
 import { makeOsmCity, MAP } from './osmcity.js';
@@ -78,7 +79,7 @@ function makeSky() {
         vec3 d = normalize(vDir);
         float y = d.y;
         // base sky: deep slate overhead, warm sodium haze near the horizon
-        vec3 zen = vec3(0.0006,0.0012,0.0045), mid = vec3(0.0018,0.0035,0.012), low = vec3(0.006,0.010,0.028), hor = vec3(0.058,0.047,0.042);   // a real night: near-black above, a dull sodium glow low down
+        vec3 zen = vec3(0.0006,0.0012,0.0045), mid = vec3(0.0018,0.0035,0.012), low = vec3(0.006,0.010,0.028), hor = vec3(0.008,0.011,0.019);   // a real night: near-black above, a dull sodium glow low down
         vec3 c = mix(hor, low, smoothstep(-0.015, 0.15, y));
         c = mix(c, mid, smoothstep(0.04, 0.22, y));
         c = mix(c, zen, smoothstep(0.2, 0.75, y));
@@ -92,7 +93,7 @@ function makeSky() {
             float under = 1. - smoothstep(0.3, 0.55, y);            // lower clouds catch more city light
             vec3 cloud = mix(vec3(0.004,0.006,0.012), vec3(0.067,0.056,0.046), under * 0.9);   // lit from below by the city: a dull orange-grey, as in photos
             cloud *= 0.75 + 0.5*fbm(uv*2.3 - time*0.01);
-            c = mix(c, cloud, cov * 0.92);
+            c = mix(c, cloud, cov * 0.28);
           }
         }
         // moon behind thin cloud: soft halo, disc dimmed by cover
@@ -182,7 +183,7 @@ function makeWater(renderer) {
   };
   const water = new Reflector(new THREE.PlaneGeometry(6000, 6000), {
     textureWidth: Math.max(512, size.x * 0.6), textureHeight: Math.max(512, size.y * 0.6),
-    clipBias: 0.002, shader, multisample: 4,
+    clipBias: 0.002, shader, multisample: 0,
   });
   // The water shader samples only the resolved color. Keep depth testing in the mirror.
   water.getRenderTarget().resolveDepthBuffer = false;
@@ -524,7 +525,7 @@ export function createBay(renderer, { pixel = false } = {}) {
   // pixel art: windows ~2.6x bigger so each room lands on a whole art pixel
   const WS = pixel ? 2.0 : 1;
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2('#393b45', 0.00155);   // thin enough to see the city out to the horizon
+  scene.fog = new THREE.FogExp2('#141c29', 0.00053);   // thin enough to see the city out to the horizon
   // night lighting, after photos: little flat ambient light, a moon strong enough to cast real shadows (computed
   // once: nothing that casts them moves), and the warm glow of the city from low down
   scene.add(new THREE.HemisphereLight('#899ab8', '#716351', 0.29));
@@ -603,16 +604,11 @@ export function createBay(renderer, { pixel = false } = {}) {
   const mbs = buildMBS({ WS }); scene.add(mbs);
   // the landmarks we have models for stand where they really are (from the OpenStreetMap footprints)
   scene.add(artScienceMuseum(), bayfront());
-  const flyer = singaporeFlyer(MAP.S); flyer.position.set(-134.4, 0, -11.7); flyer.rotation.y = 0.7; scene.add(flyer);
+  const flyer = singaporeFlyer(MAP.S); flyer.position.set(landscape.flyer.centre[0], 0, landscape.flyer.centre[1]); flyer.rotation.y = landscape.flyer.angle; scene.add(flyer);
   const durians = makeDurians(); durians.position.set(-65, 0, 146); durians.rotation.y = Math.atan2(-6, 21) - Math.PI; durians.scale.set(0.85, 1, 0.85); scene.add(durians);   // Concert Hall, then the Theatre to its north
 
   // Gardens by the Bay, behind MBS: the Supertree Grove (real trees, real spots) and its garden lights
-  const GD = [-10.3, -4];
   const grove = createGrove(scene);
-  const gl = [];
-  for (let i = 0; i < 260; i++) { const a = R(0, Math.PI * 2), r = R(4, 40); gl.push(14 + GD[0] + Math.cos(a) * r, 0.95, -86 + GD[1] + Math.sin(a) * r * 0.9); }
-  const glg = new THREE.BufferGeometry(); glg.setAttribute('position', new THREE.Float32BufferAttribute(gl, 3));
-  scene.add(new THREE.Points(glg, new THREE.PointsMaterial({ color: '#ffd6a0', size: 0.22 })));
   // the Flower Dome and the Cloud Forest, on the waterfront north-east of the grove
   // (real sizes from the map: the Flower Dome about 175 m long and 38 m high, the Cloud Forest 58 m high)
   // (real sizes from the map: the Flower Dome about 175 m long, 38 m high; the Cloud Forest 58 m high)
@@ -645,7 +641,7 @@ export function createBay(renderer, { pixel = false } = {}) {
   });
 
   // land, embankments, promenades, traffic, mist, and the promenade you're standing on
-  const shore = createShore(scene);
+  createShore(scene);
   const traffic = createTraffic(scene);
   const fg = createForeground(scene);
 
@@ -665,7 +661,7 @@ export function createBay(renderer, { pixel = false } = {}) {
       for (const r of city.userData.red) r.material.opacity = blink;
       mbs.userData.av.material.opacity = blink;
       ships.material.opacity = 0.75 + 0.1 * Math.sin(t * 1.3);
-      shore.update(t, dt); fg.update(t);
+      fg.update(t);
       boats.forEach(b => { b.position.x += b.userData.v * dt; if (b.position.x > 84) b.position.x = -54; if (b.position.x < -54) b.position.x = 84; b.position.y = Math.sin(t * 1.4 + b.position.z) * 0.06; });
     },
   };

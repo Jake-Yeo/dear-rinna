@@ -1,6 +1,7 @@
 // An office suite shares a ceiling, lighting temperature and blinds across several glass bays.
 // Baking the elevation once gives the GPU real mipmaps as the moving camera recedes.
 import * as THREE from 'three';
+import { surfaceTexture } from './surfaces.js';
 
 const BAYS = 48,
   FLOORS = 48,
@@ -87,7 +88,11 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
     envMapIntensity: 1.15,
   });
   const texture = elevation(kind, lit, warm);
+  const sands = kind === 'hotel' && !city;
+  const photo = surfaceTexture(kind === 'hotel' ? 'hotel-elevations' : 'financial-elevations');
+  photo.colorSpace = THREE.SRGBColorSpace;
   mat.onBeforeCompile = (sh) => {
+    sh.uniforms.elevations = {value:photo};
     sh.uniforms.suites = { value: texture };
     sh.uniforms.baySize = { value: new THREE.Vector2(...cell) };
     if (maps) {
@@ -100,6 +105,7 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
         '#include <common>',
         `#include <common>
       attribute float bseed;
+      ${sands ? 'attribute vec2 hotelUV; varying vec2 vHotelUV;' : ''}
       varying vec2 vBays; varying vec3 vFace; varying vec3 vGlassWorld;
       flat varying float vTint;
       ${city ? 'attribute float bbase; varying float vStreetHeight;' : ''}`,
@@ -111,6 +117,7 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
       vFace = normalize(mat3(modelMatrix) * objectNormal);
       vec2 along = normalize(vec2(-vFace.z, vFace.x) + vec2(0.00001));
       vTint = fract(bseed * 0.618034);
+      ${sands ? 'vHotelUV=hotelUV;' : ''}
       vBays = vec2(dot(vGlassWorld.xz, along), vGlassWorld.y);
       ${city ? 'vStreetHeight = vGlassWorld.y - bbase;' : ''}`,
       );
@@ -119,7 +126,8 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
         '#include <common>',
         `#include <common>
       varying vec2 vBays; varying vec3 vFace; varying vec3 vGlassWorld; flat varying float vTint;
-      uniform sampler2D suites; uniform vec2 baySize;
+      ${sands ? 'varying vec2 vHotelUV;' : ''}
+      uniform sampler2D suites, elevations; uniform vec2 baySize;
       ${maps ? 'uniform sampler2D street, buildingField; uniform vec3 region;' : ''}
       ${city ? 'varying float vStreetHeight;' : ''}`,
       )
@@ -148,12 +156,50 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
       vec2 shift = clamp(vec2(dot(viewDir.xz,wallRight),viewDir.y)/max(dot(viewDir,n),.26),-1.5,1.5);
       vec2 behind = uv - shift * vec2(.16/${BAYS}.,.12/${FLOORS}.);
       interior = mix(interior,texture2D(suites,behind).rgb,.43*(1.-smoothstep(8.,45.,distanceToGlass)));
+      // Sample a rectified real elevation in physical floor units. Orthogonal
+      // faces have different tenant exposures while stacked parts share their alignment.
+      float faceFamily = step(.52,abs(n.x));
+      vec2 sheet = ${kind==='hotel' ? 'vec2(3.,1.)' : 'vec2(4.,2.)'};
+      float index = floor(fract(vTint*7.13+faceFamily*.438)*sheet.x*sheet.y);
+      // Each rectified photograph contains a different number of storeys.
+      float rows[8]=float[8](46.,45.,43.,10.,24.,24.,26.,16.);
+      float signedWidth=dot(vGlassWorld.xz,wallRight);
+      vec2 samplePos=vec2(signedWidth/(7.+vTint*5.),vBays.y/(baySize.y*${kind==='hotel'?'44.':'rows[int(index)]'}))+vTint;
+      ${sands ? 'index=floor(vHotelUV.x); samplePos=vec2(fract(vHotelUV.x),vHotelUV.y);' : ''}
+      vec2 cellUV=vec2(mod(index,sheet.x),floor(index/sheet.x));
+      vec2 photoUV=(cellUV+.008+.984*fract(samplePos))/sheet;
+      vec3 facade=textureGrad(elevations,photoUV,dFdx(samplePos)/sheet,dFdy(samplePos)/sheet).rgb;
+      // Measured storey spacing governs every pane even when a source photo is
+      // oblique or soft. The photograph assigns tenant occupancy and lamp chromaticity.
+      float photoLum=dot(facade,vec3(.2126,.7152,.0722));
+      vec3 chroma=clamp(facade/max(.02,photoLum),.35,1.8);
+      float floorPos=fract(bays.y);
+      float filterY=clamp(fwidth(bays.y),.005,1.);
+      float aperture=smoothstep(.16-filterY*.35,.16+filterY*.35,floorPos)
+                    *(1.-smoothstep(.925-filterY*.35,.925+filterY*.35,floorPos));
+      float ceiling=1.-smoothstep(.07,.50,abs(floorPos-.77));
+      float section=fract(bays.x*2.);
+      float fwX=clamp(fwidth(bays.x*2.),.005,1.);
+      float paneX=smoothstep(.029-fwX*.35,.029+fwX*.35,min(section,1.-section));
+      float distant=smoothstep(.36,.96,max(filterY,fwX*.65));
+      float glassArea=mix(aperture*paneX*(.49+.51*ceiling),.48,distant);
+      float suite=dot(interior,vec3(.25,.65,.1));
+      vec2 tenantUV=vec2(uv.x+floor(fract(vTint*11.)*7.)/48.+faceFamily*.37,uv.y+faceFamily*.31);
+      float tenant=dot(texture2D(suites,tenantUV).rgb,vec3(.25,.65,.10));
+      float sharedLight=mix(.34,1.24,smoothstep(.009,.18,tenant));
+      float occupancy=smoothstep(.008,.48,photoLum);
+      float facing=mix(.38,1.,smoothstep(.14,.85,abs(dot(n.xz,normalize(vec2(.6+vTint,-.87+vTint*.48))))));
+      float locality=1.-.69*smoothstep(330.,1350.,length(vGlassWorld.xz));
+      vec3 fixtures=mix(vec3(.82,.89,1.),chroma,.74);
+      interior=fixtures*(.018+.92*occupancy)*(.38+1.25*sqrt(suite))*sharedLight*glassArea*facing*locality;
+      interior+=vec3(.003,.006,.009)*(.45+facing)+facade*.029;
+      ${sands ? 'interior=mix(interior*.29,facade*.78*(.57+.54*glassArea),smoothstep(.45,.8,abs(n.z)));' : ''}
       float grazing = pow(1. - clamp(dot(n, viewDir), 0., 1.), 3.);
       ${
         city
           ? `float lobby = (1.-smoothstep(0.91,1.06,vStreetHeight))*smoothstep(.04,.14,vStreetHeight);
       vec3 entrance=texture2D(suites,vec2(uv.x*1.30+.21, vStreetHeight/1.1/${FLOORS}. + floor(vTint*${FLOORS}.)/${FLOORS}.)).rgb;
-      interior=mix(interior,entrance*vec3(1.26,1.03,.81)+vec3(.052,.040,.030),lobby);`
+      interior=mix(interior,entrance*vec3(1.26,1.03,.81)+vec3(.027,.021,.015),lobby);`
           : ''
       }
       totalEmissiveRadiance *= side * interior * (.68+.28*vTint)*(1.-.40*grazing);
@@ -203,6 +249,6 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
       }`,
       );
   };
-  mat.customProgramCacheKey = () => 'curtain-wall-' + city + '-' + Boolean(maps);
+  mat.customProgramCacheKey = () => 'photo-curtain-wall-' + kind + '-' + city + '-' + Boolean(maps);
   return mat;
 }

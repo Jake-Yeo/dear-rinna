@@ -82,7 +82,7 @@ export function financialCentre(scale, maps) {
         nz = -dx / len,
         angle = -Math.atan2(dz, dx);
       for (let f = 2; f <= floors; f++) {
-        const blade = new THREE.BoxGeometry(len + 0.03, 0.047, 0.17);
+        const blade = new THREE.BoxGeometry(len + 0.03, 0.019, 0.096);
         blade.rotateY(angle);
         blade.translate((a.x + b.x) / 2 + nx * 0.045, base + f * floorH, (a.y + b.y) / 2 + nz * 0.045);
         shades.push(blade);
@@ -144,7 +144,7 @@ export function financialCentre(scale, maps) {
         metalness: 0.52,
         roughness: 0.38,
         emissive: '#526574',
-        emissiveIntensity: 0.29,
+        emissiveIntensity: 0.085,
       }),
     ),
   );

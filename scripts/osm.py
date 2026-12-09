@@ -5,14 +5,14 @@ The scene is laid out around Marina Bay Sands: its middle tower is the origin, i
 the real towers line up with the model (about 5.4 m). Buildings keep their real footprints and heights;
 the bay's water, shoreline, promenade trees and roads all come from the same map.
 
-    python3 scripts/osm.py data/marina-bay-osm.json src/data/marina.json [data/marina-bay-roads.json [data/singapore-far.json]]
+    python3 scripts/osm.py data/marina-bay-osm.json src/data/marina.json [data/marina-bay-roads.json [data/singapore-far.json [Singapore.osm.pbf]]]
 
 The optional roads export (Overpass: main roads and every bridge, `out geom`) adds the traffic and the bridges;
 the optional far export (every building of 8+ storeys or 25+ m within ~12 km, and the coastline) adds the city out
-to the horizon, the real shape of the island, and the sea with its anchored ships.
+to the horizon, the real shape of the island, and the sea with its anchored ships. The optional PBF fills local surface streets missing from the road export.
 Map data © OpenStreetMap contributors (ODbL).
 """
-import json, math, sys, random
+import json, math, sys, random, zlib
 from shapely.geometry import Polygon, MultiPolygon, LineString, Point, box
 from shapely.ops import unary_union, polygonize, linemerge
 from shapely.strtree import STRtree
@@ -106,6 +106,7 @@ GROVE_PT = Point(*to_scene(*en(1.28195, 103.86395)))
 MBS_ZONE = box(-50, -20, 66, 44)   # the hand-built Marina Bay Sands: towers, SkyPark, Shoppes, pavilions (scene x, z)
 
 out = []
+lighting_names = {}
 def add(e, p_m, t, parent_tags=None):
     name = t.get('name', '') or (parent_tags or {}).get('name', '')
     if any(s.lower() in name.lower() for s in SKIP_NAMES): return
@@ -121,24 +122,36 @@ def add(e, p_m, t, parent_tags=None):
     if c.distance(GROVE_PT) < 30: return   # the Supertrees themselves (mapped as stacked parts): the scene has models of them
     d = math.hypot(c.x + 20, c.y - 110)
     area = g.area * S * S
-    if area < 50 or d > 560: return
-    if d > 300 and top < 30: return
-    if d > 420 and top < 60: return
-    g = g.simplify(0.25, preserve_topology=True)
+    if area < 40: return
+    g = g.simplify(0.12, preserve_topology=True)
     for q in (g.geoms if isinstance(g, MultiPolygon) else [g]):
         if q.is_empty or q.area * S * S < 40: continue
         q = q.buffer(0)
         if q.is_empty: continue
         for q2 in (q.geoms if isinstance(q, MultiPolygon) else [q]):
             bt = t.get('building', (parent_tags or {}).get('building', 'yes'))
+            seed = zlib.crc32((name or str(e['id'])).encode()) % 997
             if name in HERITAGE: kind = 6
-            elif bt in ('hotel', 'apartments', 'residential', 'house', 'dormitory', 'detached', 'terrace'): kind = 4 + (hash(name) & 1 if name else random.randint(0, 1))
+            elif bt in ('hotel', 'apartments', 'residential', 'house', 'dormitory', 'detached', 'terrace'): kind = 4 + (seed % 2)
             elif bt in ('retail', 'commercial', 'mall', 'supermarket') and top < 30: kind = 7
-            elif top < 18: kind = 7 if random.random() < 0.5 else random.randint(0, 3)
-            else: kind = random.randint(0, 3)
+            elif top < 18: kind = 7 if seed % 2 else seed % 4
+            else: kind = seed % 4
             ext = [round(v, 1) for xy in list(q2.exterior.coords)[:-1] for v in xy]
             holes = [[round(v, 1) for xy in list(r.coords)[:-1] for v in xy] for r in q2.interiors if Polygon(r).area > 1]
-            out.append([kind, random.randint(0, 999), round(base / S, 2), round(top / S, 2), ext] + ([holes] if holes else []))
+            record = [kind, seed, round(base/S,2), round(top/S,2), ext]
+            roof = t.get('roof:shape')
+            rise = num(t.get('roof:height') or t.get('roof:type:height'))
+            if roof in ('skillion','pyramidal','mansard') and rise and 0 < rise <= top-base:
+                direction = math.radians(num(t.get('roof:direction')) or 0)
+                east,north = math.sin(direction),math.cos(direction)
+                record.extend([holes,[roof,round(rise/S,3),
+                                      round(east*UX[0]+north*UX[1],5),
+                                      round(east*UZ[0]+north*UZ[1],5)]])
+            elif holes:
+                record.append(holes)
+            if name in ('The Fullerton Hotel','National Gallery Singapore','Victoria Theatre and Concert Hall','UOB Plaza Tower 1','UOB Plaza Tower 2','Maybank Tower','Ocean Financial Centre'):
+                lighting_names[len(out)]=name
+            out.append(record)
 
 # parts take their name (and so their look) from the building they belong to
 whole_geoms = [(e, poly(e)) for e in whole]
@@ -146,7 +159,7 @@ whole_geoms = [(e, p) for e, p in whole_geoms if p is not None and not p.is_empt
 wtree = STRtree([p for _, p in whole_geoms])
 for e, p in part_geoms:
     parent = None
-    for i in wtree.query(p.representative_point()):
+    for i in sorted(wtree.query(p.representative_point()), key=lambda i: whole_geoms[i][1].area):
         if whole_geoms[i][1].buffer(1).contains(p.representative_point()): parent = whole_geoms[i][0]['tags']; break
     add(e, p, e['tags'], parent)
 for e in whole:
@@ -154,7 +167,16 @@ for e in whole:
     if p is None or p.is_empty: continue
     # a building drawn in parts: the parts are the building, the outline is just its footprint
     hits = ptree.query(p)
-    if any(p.buffer(0.5).contains(part_geoms[i][1].representative_point()) for i in hits): continue
+    inside = [part_geoms[i] for i in hits if p.buffer(0.5).contains(part_geoms[i][1].representative_point())]
+    if inside:
+        # These parent ways describe measured podiums. Only the overlapping ground
+        # area is already represented by the separately mapped tower parts.
+        if e['id'] in (47345006, 171999304):
+            ground_parts = [geom for part, geom in inside if heights(part['tags'])[0] < 1]
+            remainder = p.difference(unary_union(ground_parts)).buffer(0)
+            if not remainder.is_empty:
+                add(e, remainder, e['tags'])
+        continue
     add(e, p, e['tags'])
 
 # ---------- water, shoreline, promenades ----------
@@ -279,20 +301,26 @@ if lps is not None:
 # traffic: [class, lanes, one-way, [x, y, z, ...]] per road, raised over the water where it's a bridge;
 # bridges: [kind, width, [x, y, z, ...]] for every bridge that crosses the bay or the river (0 road, 1 footbridge, 2 the Helix)
 traffic, bridges = [], []
-CAR = {'motorway': 0, 'trunk': 0, 'motorway_link': 1, 'trunk_link': 1, 'primary': 1, 'primary_link': 2, 'secondary': 2, 'secondary_link': 2, 'tertiary': 3, 'tertiary_link': 3}
+CAR = {'motorway': 0, 'trunk': 0, 'motorway_link': 1, 'trunk_link': 1, 'primary': 1, 'primary_link': 2, 'secondary': 2, 'secondary_link': 2, 'tertiary': 3, 'tertiary_link': 3, 'unclassified': 4, 'residential': 4, 'living_street': 4, 'service': 5}
 WALK = {'footway', 'pedestrian', 'cycleway', 'path'}
 if len(sys.argv) > 3:
     rel_ = json.load(open(sys.argv[3]))['elements']
     VIEW = Point(-10, 90).buffer(430)
     wb = water.boundary
-    def lift(ls, peak, ramp):   # height along a bridge: up off the bank, level over the water
-        out_ = []
-        for x, z in ls.coords:
-            q = Point(x, z)
-            d = q.distance(wb) if water.contains(q) else 0.0
-            u = min(1.0, d / ramp); u = u * u * (3 - 2 * u)
-            out_ += [round(x, 1), round(LAND_Y_ + 0.12 + peak * u, 2), round(z, 1)]
-        return out_
+    # The supplied road export concentrates on arterials. Fill its missing local
+    # lanes from the same OSM extract used to build paths, prioritising its way IDs.
+    if len(sys.argv) > 5:
+        import osmium
+        class SideStreets(osmium.SimpleHandler):
+            def way(self, way):
+                if CAR.get(way.tags.get('highway'),0)<4 or len(way.nodes)<2: return
+                if way.tags.get('service') in ('parking_aisle','driveway') or way.tags.get('indoor')=='yes': return
+                if not all(n.location.valid() for n in way.nodes): return
+                x,z = sxz(way.nodes[0].lat,way.nodes[0].lon)
+                if math.hypot(x+10,z-90)>320: return
+                rel_.append({'type':'way','id':way.id,'tags':dict(way.tags),
+                             'geometry':[{'lon':n.lon,'lat':n.lat} for n in way.nodes]})
+        SideStreets().apply_file(sys.argv[5],locations=True)
     LAND_Y_ = 0.75
     seen = set()
     ways = []   # every road and footbridge, with a height at each point; joined up afterwards
@@ -320,20 +348,48 @@ if len(sys.argv) > 3:
             one = 1 if t.get('oneway') in ('yes', '1', '-1') or hw in ('motorway', 'motorway_link') else 0
             if t.get('oneway') == '-1': ls = LineString(list(ls.coords)[::-1])
             # a bridge, or a stretch of road the map forgot to tag as one that still crosses water
-            span = (is_br and over > 0.3) or over > 1.2
-            peak = (4.6 if 'Benjamin Sheares Bridge' in name and hw == 'motorway' else 1.6 if over > 20 else 0.9) if span else 0
+            span = is_br or over > 1.2
+            peak = (4.6 if 'Benjamin Sheares' in name else 1.6 if 'Bayfront' in name or 'Esplanade' in name or over>20 else 1.05) if span else 0
             g = ls.segmentize(2.0) if span else ls.simplify(0.25)
-            ways.append(dict(car=True, cls=cls, lanes=lanes, one=one, line=g, peak=peak, deck=span, w=round(lanes * (0.62 if one else 0.4) + 0.3, 2)))
+            ways.append(dict(car=True, cls=cls, lanes=lanes, one=one, line=g, peak=peak, deck=span, tagged=is_br, w=round(lanes * (0.62 if one else 0.4) + 0.3, 2)))
         elif hw in WALK and is_br and ls.distance(Point(-10, 120)) < 230 and ls.length > 4 and (over > 3 or any(n in name for n in ('Helix', 'Jubilee', 'Esplanade', 'Cavenagh', 'Anderson'))):
             helix = 'The Helix' in name
             ways.append(dict(car=False, kind=2 if helix else 1, line=ls.segmentize(1.5), peak=1.2 if helix else 0.8, deck=True, w=1.15 if helix else 0.75 if 'Jubilee' in name else 0.6))
-    # heights along each way: up off the bank, level over the water
+    # Distance along connected deck sections to the actual abutments. Intersections
+    # beneath an elevated road have no shared endpoint and remain at street level.
+    from collections import defaultdict
+    import heapq
+    connections = defaultdict(list)
+    degree = defaultdict(int)
+    key = lambda x,z: (round(x,2),round(z,2))
     for wy in ways:
-        ys = []
-        for x, z in wy['line'].coords:
-            q = Point(x, z); d = q.distance(wb) if water.contains(q) else 0.0
-            u = min(1.0, d / (14 if wy['peak'] > 3 else 5)); u = u * u * (3 - 2 * u)
-            ys.append(LAND_Y_ + 0.12 + wy['peak'] * u)
+        if not wy.get('tagged'): continue
+        a,b = [key(*wy['line'].coords[i]) for i in (0,-1)]
+        connections[a].append((b,wy['line'].length))
+        connections[b].append((a,wy['line'].length))
+        degree[a]+=1; degree[b]+=1
+    distance = {p:0 for p in degree if degree[p]==1}
+    queue = [(0,p) for p in distance]
+    heapq.heapify(queue)
+    while queue:
+        d,p = heapq.heappop(queue)
+        if d>distance[p]: continue
+        for q,length in connections[p]:
+            if d+length<distance.get(q,math.inf):
+                distance[q]=d+length
+                heapq.heappush(queue,(d+length,q))
+    for wy in ways:
+        ys, walked = [], 0
+        coords = list(wy['line'].coords)
+        for i,(x,z) in enumerate(coords):
+            if i: walked += math.dist(coords[i-1],coords[i])
+            q = Point(x,z)
+            d = q.distance(wb) if water.contains(q) else 0.
+            if wy.get('tagged'):
+                d = max(d,min(distance.get(key(*coords[0]),100)+walked,
+                              distance.get(key(*coords[-1]),100)+wy['line'].length-walked))
+            u = min(1.,d/(36 if wy['peak']>3 else 14))
+            ys.append(LAND_Y_+.12+wy['peak']*u*u*(3-2*u))
         wy['y'] = ys
     # where ways meet, they meet at one height (the higher), easing each into it over its last stretch
     key = lambda x, z: (round(x * 2) / 2, round(z * 2) / 2)
@@ -372,11 +428,9 @@ if len(sys.argv) > 4:
     merged = linemerge(coast)
     rings_ = [g for g in (merged.geoms if hasattr(merged, 'geoms') else [merged]) if g.is_ring]
     island = sp(uu([Polygon(g.coords).buffer(0) for g in rings_]))   # Singapore and its islands (the Malaysian and Indonesian coasts are too far to matter)
-    WINF = Point(0, 0).buffer(2600, 64)
+    WINF = Point(0, 0).buffer(5100, 96)
     # the land is the real island now, everywhere: inside the detailed map too, minus the bay and the river
     land = island.intersection(WINF).difference(water.buffer(0)).buffer(0).simplify(0.6, preserve_topology=True)
-    lat0, lat1, lon0, lon1 = 1.2548, 1.3150, 103.8175, 103.8928   # the detailed map's area: those buildings are already in
-    near = Polygon([sxz(lat0, lon0), sxz(lat0, lon1), sxz(lat1, lon1), sxz(lat1, lon0)]).buffer(-4)
     taken = STRtree([Polygon([(b[4][i], b[4][i + 1]) for i in range(0, len(b[4]), 2)]).buffer(0) for b in out])
     for e in felem:
         t = e.get('tags', {})
@@ -386,7 +440,7 @@ if len(sys.argv) > 4:
         pg = Polygon(pts).buffer(0)
         if pg.is_empty or pg.area < 2: continue
         c = pg.centroid
-        if near.contains(c) or c.distance(Point(0, 0)) > 2500: continue
+        if c.distance(Point(0, 0)) > 3000 or MBS_ZONE.contains(c) or c.distance(GROVE_PT)<30: continue
         if len(taken.query(c, predicate='intersects')): continue
         def f(v):
             try: return float(str(v).split(';')[0].replace('m', '').strip())
@@ -411,7 +465,7 @@ if len(sys.argv) > 4:
 
 data = {
     'about': 'Map data © OpenStreetMap contributors (ODbL). 1 unit = %.2f m; origin: Marina Bay Sands Tower 2.' % S,
-    'S': round(S, 4), 'b': out, 'water': rings(water), 'bay': rings(bay)[0][0], 'shore': shore_lines,
+    'S': round(S, 4), 'b': out, 'lightingNames': lighting_names, 'water': rings(water), 'bay': rings(bay)[0][0], 'shore': shore_lines,
     'trees': [v for t in trees for v in t], 'roads': road_lines, 'marks': marks, 'lamps': lamps, 'land': rings(land), 'streets': streets, 'traffic': traffic, 'bridges': bridges, 'far': far, 'ships': ships,
 }
 json.dump(data, open(dst, 'w'), separators=(',', ':'))

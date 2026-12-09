@@ -42,16 +42,18 @@ export function createLanterns(scene) {
       varying float vAlpha, vFlick;
       void main(){
         vec2 c = gl_PointCoord; c.y = 1.0 - c.y;
-        float x = abs(c.x - 0.5) * 2.0;
-        float w = mix(0.56, 0.74, smoothstep(0.1, 0.8, c.y));      // a paper bag, wider at the top
-        float top = 0.94 - 0.28 * x * x;                            // rounded crown
-        if (c.y < 0.08 || c.y > top || x > w || vAlpha < 0.01) discard;
-        vec3 lo = vec3(1.0, 0.95, 0.7), mid = vec3(1.0, 0.66, 0.26), hi = vec3(0.86, 0.3, 0.14);
-        vec3 col = mix(lo, mid, smoothstep(0.08, 0.42, c.y));
-        col = mix(col, hi, smoothstep(0.5, 0.95, c.y));
-        col *= 1.0 - 0.4 * smoothstep(0.45, 1.0, x / w);            // rounder: darker at the sides
-        col *= 1.0 - 0.15 * step(0.9, fract(c.y * 5.0));            // bamboo ribs
-        gl_FragColor = vec4(col * vFlick * 1.5, vAlpha);
+    float x=2.*(c.x-.5), y=c.y;
+    float radius=.36+.34*sin(3.14159*pow(clamp(y,.0,1.),.78));
+    float crown=.91-.17*x*x, base=.13+.10*x*x;
+    float edge=min(min(crown-y,y-base),radius-abs(x));
+    float aa=max(fwidth(edge),.013);
+    float coverage=smoothstep(-aa,aa,edge);
+    if(coverage*vAlpha<.012) discard;
+    float flame=exp(-11.*abs(x)-10.*abs(y-.25));
+    float fold=.85+.15*cos(26.*x+y);
+    float rim=smoothstep(.025,.08,y-base);
+    vec3 paper=mix(vec3(.54,.09,.025),vec3(1.15,.52,.14),exp(-3.*length(vec2(x*1.1,y-.30))))*fold;
+    gl_FragColor=vec4((paper*mix(.38,1.,rim)+vec3(1.9,1.32,.48)*flame)*vFlick,coverage*vAlpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -103,16 +105,18 @@ const LANTERN_FRAG = `
   varying float vAlpha, vFlick, vGlow;
   void main(){
     vec2 c = gl_PointCoord; c.y = 1.0 - c.y;
-    float x = abs(c.x - 0.5) * 2.0;
-    float w = mix(0.56, 0.74, smoothstep(0.1, 0.8, c.y));
-    float top = 0.94 - 0.28 * x * x;
-    if (c.y < 0.08 || c.y > top || x > w || vAlpha < 0.01) discard;
-    vec3 lo = vec3(1.0, 0.95, 0.7), mid = vec3(1.0, 0.66, 0.26), hi = vec3(0.86, 0.3, 0.14);
-    vec3 col = mix(lo, mid, smoothstep(0.08, 0.42, c.y));
-    col = mix(col, hi, smoothstep(0.5, 0.95, c.y));
-    col *= 1.0 - 0.4 * smoothstep(0.45, 1.0, x / w);
-    col *= 1.0 - 0.15 * step(0.9, fract(c.y * 5.0));
-    gl_FragColor = vec4(col * vFlick * (0.9 + vGlow), vAlpha);
+    float x=2.*(c.x-.5), y=c.y;
+    float radius=.36+.34*sin(3.14159*pow(clamp(y,.0,1.),.78));
+    float crown=.91-.17*x*x, base=.13+.10*x*x;
+    float edge=min(min(crown-y,y-base),radius-abs(x));
+    float aa=max(fwidth(edge),.013);
+    float coverage=smoothstep(-aa,aa,edge);
+    if(coverage*vAlpha<.012) discard;
+    float flame=exp(-11.*abs(x)-10.*abs(y-.25));
+    float fold=.85+.15*cos(26.*x+y);
+    float rim=smoothstep(.025,.08,y-base);
+    vec3 paper=mix(vec3(.54,.09,.025),vec3(1.15,.52,.14),exp(-3.*length(vec2(x*1.1,y-.30))))*fold;
+    gl_FragColor=vec4((paper*mix(.38,1.,rim)+vec3(1.9,1.32,.48)*flame)*vFlick,coverage*vAlpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;

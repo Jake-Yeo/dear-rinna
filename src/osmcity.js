@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { facadeMaterial } from './facade.js';
 import { financialCentre, financialTowerAt } from './financial-centre.js';
 import { streetNetwork } from './streets.js';
+import { terrainMetres } from './relief.js';
 import { cityMaps } from './ground.js';
 import { lauPaSat } from './laupasat.js';
 import MAP from './data/marina.json';
@@ -86,13 +87,11 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
   const HERITAGE = 6, HERITAGE_ROOF = 8, ROOFS = [9, 10, 11], GARDEN = 12;
   const buf = mats.map(() => ({ p: [], n: [], s: [], t: [], b: [] }));
   const roofOf = (kind, seed) => kind === HERITAGE ? HERITAGE_ROOF : (kind === 4 || kind === 5) && seed % 5 === 0 ? GARDEN : ROOFS[seed % 3];
-  const lobbyFrames = [], lobbyDownlights = [];
-  const mech = [], tanks = [], pads = [], roofLights = [];
-  const edges = [], crowns = { p: [], n: [], s: [] }, red = [];
+  const lobbyFrames = [], lobbyDownlights = [], stonePiers = [], crownFins = [];
+  const mech = [], tanks = [];
+  const red = [];
 
-  // each building is nudged out by its own few millimetres, so the walls of neighbouring map parts that share a
-  // line never sit in exactly the same plane (which makes them flicker as the GPU can't tell which is in front)
-  const eps = seed => 0.004 + 0.005 * ((seed * 7) % 11);
+  // Outward-facing vertical wall section along a surveyed footprint edge.
   const quad = (B, a, b, y0, y1, seed, top = y1, base = y0, push = 0) => {
     let [ax, az] = a, [bx, bz] = b;
     let nx = bz - az, nz = -(bx - ax); const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
@@ -101,7 +100,9 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
     for (let k = 0; k < 6; k++) { B.n.push(nx, 0, nz); B.s.push(seed); if (B.t) { B.t.push(top); B.b.push(base); } }
   };
   const LPS = MAP.marks.lauPaSat;
-  for (const [kind, seed, base, top, ext, holes] of MAP.b) {
+  for (const [id, record] of MAP.b.entries()) {
+    const [kind, seed, base, top, ext, holes, roof] = record;
+    const name=MAP.lightingNames[id];
     const B = buf[kind];
     let out = ring(ext); if (area(out) < 0) out.reverse();          // walls face out
     if (top > 19 && financialTowerAt(out.reduce((v,p)=>v+p[0],0)/out.length,out.reduce((v,p)=>v+p[1],0)/out.length)) continue;
@@ -110,7 +111,68 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
       if (Math.hypot(cx - LPS[0], cz - LPS[1]) < LPS[2] * 0.8) continue;
     }
     const hs = (holes || []).map(h => { const p = ring(h); if (area(p) > 0) p.reverse(); return p; });
-    const y0 = LAND_Y + base - 0.05, y1 = LAND_Y + top;
+    const terrain = terrainMetres(out[0][0], out[0][1]) / MAP.S;
+    const y0 = LAND_Y + terrain + base - 0.05, y1 = LAND_Y + terrain + top;
+    if(name==='The Fullerton Hotel' || name==='National Gallery Singapore' || name==='Victoria Theatre and Concert Hall'){
+      for(let i=0;i<out.length;i++){
+        const [ax,az]=out[i],[bx,bz]=out[(i+1)%out.length];
+        const dx=bx-ax,dz=bz-az,len=Math.hypot(dx,dz);
+        if(len<2.5 || top-base<2.1)continue;
+        const angle=-Math.atan2(dz,dx), nx=dz/len,nz=-dx/len;
+        const yy=y0+(y1-y0)*.51, count=Math.max(2,Math.round(len/.93));
+        for(let j=0;j<count;j++){
+          const t=(j+.5)/count;
+          stonePiers.push([ax+dx*t+.09*nx,yy,az+dz*t+.09*nz,.16,(y1-y0)*.76,.17,angle]);
+        }
+        for(const t of [.14,.87])stonePiers.push([(ax+bx)/2+.07*nx,y0+(y1-y0)*t,(az+bz)/2+.07*nz,len,.11,.21,angle]);
+      }
+    }
+    if(name?.startsWith('UOB Plaza Tower') && top>43 && !roof){
+      for(let i=0;i<out.length;i++){
+        const [ax,az]=out[i],[bx,bz]=out[(i+1)%out.length],dx=bx-ax,dz=bz-az,len=Math.hypot(dx,dz);
+        if(len<.45)continue;
+        const count=Math.max(1,Math.round(len/.55)), height=Math.min(y1-y0,3.3);
+        for(let j=0;j<count;j++){
+          const t=(j+.5)/count;
+          crownFins.push([ax+dx*t+.035*dz/len,y1-height/2,az+dz*t-.035*dx/len,.075,height,.075,-Math.atan2(dz,dx)]);
+        }
+      }
+    }
+    if (roof) {
+      const [shape,rise,dx,dz] = roof;
+      const eave=y1-rise, roofBuffer=buf[ROOFS[0]];
+      const heights=out.map(([x,z])=>x*dx+z*dz);
+      const lo=Math.min(...heights), hi=Math.max(...heights);
+      const slope=([x,z])=>y1-rise*(x*dx+z*dz-lo)/Math.max(.001,hi-lo);
+      const vertex=(p,y)=>new THREE.Vector3(p[0],y,p[1]);
+      function triangle(batch,a,b,c) {
+        const normal=b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+        for(const v of [a,b,c]){
+          batch.p.push(v.x,v.y,v.z);batch.n.push(normal.x,normal.y,normal.z);
+          batch.s.push(seed);batch.t.push(y1);batch.b.push(y0);
+        }
+      }
+      const centre=out.reduce((v,p)=>v.add(new THREE.Vector2(...p)),new THREE.Vector2()).divideScalar(out.length);
+      const apex=new THREE.Vector3(centre.x,y1,centre.y);
+      for(const r of [out,...hs]) for(let i=0;i<r.length;i++) {
+        const a=r[i], b=r[(i+1)%r.length];
+        if(eave>y0+.002)quad(B,a,b,y0,eave,seed,y1,y0);
+        if(shape==='skillion'){
+          const p=vertex(a,eave), q=vertex(b,eave), highA=vertex(a,slope(a)),highB=vertex(b,slope(b));
+          triangle(B,p,highB,q);triangle(B,p,highA,highB);
+        } else if(r===out) triangle(roofBuffer,vertex(b,eave),vertex(a,eave),apex);
+      }
+      if(shape==='skillion'){
+        const points=[out,...hs].flat();
+        const triangles=THREE.ShapeUtils.triangulateShape(out.map(p=>new THREE.Vector2(...p)),hs.map(r=>r.map(p=>new THREE.Vector2(...p))));
+        for(const face of triangles){
+          const [a,b,c]=face.map(i=>vertex(points[i],slope(points[i])));
+          if(b.clone().sub(a).cross(c.clone().sub(a)).y<0)triangle(roofBuffer,a,c,b);
+          else triangle(roofBuffer,a,b,c);
+        }
+      }
+      continue;
+    }
     // Keep the survey perimeter, including courtyards. On long ground-level
     // frontages the glazing sits back under a soffit, with stone returns at both ends.
     for (const r of [out,...hs]) for(let i=0;i<r.length;i++) {
@@ -132,14 +194,13 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
       }
     }
     // the parapet: outside face, inside face a little in, and a capping line along the top
-    if (top > 2.5 && kind !== HERITAGE) {
+    if (top > 2.5 && kind !== HERITAGE && Math.hypot(out[0][0], out[0][1]-80)<260) {
       const ph = 0.16 + (seed % 3) * 0.05, PB = buf[PARAPET];
       for (let i = 0; i < out.length; i++) {
         const a = out[i], b = out[(i + 1) % out.length];
         quad(PB, a, b, y1, y1 + ph, seed);
         const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, ix = -dz / l * 0.08, iz = dx / l * 0.08;
         quad(PB, [b[0] + ix, b[1] + iz], [a[0] + ix, a[1] + iz], y1, y1 + ph, seed);
-        edges.push(a[0], y1 + ph, a[1], b[0], y1 + ph, b[1]);
       }
     }
     // the roof
@@ -151,13 +212,7 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
       if ((Bv[1] - A[1]) * (C[0] - A[0]) - (Bv[0] - A[0]) * (C[1] - A[1]) < 0) [b, c] = [c, b];   // wound to face up
       for (const k of [a, b, c]) { RB.p.push(all[k][0], y1, all[k][1]); RB.n.push(0, 1, 0); RB.s.push(seed); RB.t.push(y1); RB.b.push(y0); }
     }
-    // lit edges on the taller buildings, a glowing crown band on some, and red aviation lights up high
-    if (top > 9) {
-      for (let i = 0; i < out.length; i++) { const a = out[i], b = out[(i + 1) % out.length]; edges.push(a[0], y1, a[1], b[0], y1, b[1]); }
-      if (top > 22) for (const [x, z] of out) edges.push(x, y0 + 0.05, z, x, y1, z);
-    }
-    if (top > 20 && seed % 4 === 0) for (let i = 0; i < out.length; i++) quad(crowns, out[i], out[(i + 1) % out.length], y1 - 0.45, y1 - 0.1, 0, undefined, undefined, eps(seed) + 0.05);
-    // up top: plant rooms and water tanks, helipads on the big towers, a ring of lights round the tallest
+    // Flat roofs retain their plant rooms and aviation beacons.
     let cx = 0, cz = 0, minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
     for (const [x, z] of out) { cx += x; cz += z; minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); }
     cx /= out.length; cz /= out.length;
@@ -168,8 +223,6 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
       mech.push([cx + ((seed % 3) - 1) * w * 0.12, y1 + mh / 2, cz + ((seed % 5) - 2) * d * 0.06, mw, mh, md]);
       if (seed % 3 === 0) tanks.push([cx - w * 0.22, y1, cz + d * 0.22]);
     }
-    if (top > 32 && w > 6 && d > 6 && seed % 3 === 1) pads.push([cx, y1 + 0.03, cz, Math.min(w, d) * 0.28]);
-    if (top > 26) for (const [x, z] of out) roofLights.push(x, y1 + 0.15, z);
   }
   // the wider city out to the horizon (every building of 8 storeys or more, up to ~13 km away), as plain lit boxes
   // with the same windows: from this far the shape that matters is the skyline
@@ -179,7 +232,8 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
     const c = Math.cos(ang), sn = Math.sin(ang), hl = L / 2, hw = Wd / 2;
     let out = [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]].map(([u, v]) => [cx + u * c - v * sn, cz + u * sn + v * c]);
     if (area(out) < 0) out.reverse();
-    const y0 = LAND_Y - 0.05, y1 = LAND_Y + top;
+    const ground = LAND_Y + terrainMetres(cx, cz) / MAP.S;
+    const y0 = ground - 0.05, y1 = ground + top;
     for (let j = 0; j < 4; j++) quad(buf[k], out[j], out[(j + 1) % 4], y0, y1, seed);
     const RB = buf[ROOFS[seed % 3]];
     const [a, b, cc, d] = out;
@@ -201,6 +255,8 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
     root.add(new THREE.Mesh(g, mats[i]));
   });
   for (const [items,material,name] of [
+    [stonePiers,new THREE.MeshStandardMaterial({color:'#dbca9f',emissive:'#ffce7b',emissiveIntensity:.67}),'Floodlit civic colonnades'],
+    [crownFins,new THREE.MeshStandardMaterial({color:'#c8c6b8',emissive:'#f2dda5',emissiveIntensity:.39}),'UOB crown fins'],
     [lobbyFrames,new THREE.MeshStandardMaterial({color:'#a19786',metalness:.34,roughness:.37}),'Recessed lobby columns and soffits'],
     [lobbyDownlights,new THREE.MeshStandardMaterial({color:'#bba588',emissive:'#ffd4a0',emissiveIntensity:1.35}),'Lobby downlights'],
   ]){
@@ -216,14 +272,6 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
   const tank = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.45, 0.45, 0.9, 10), R('#6b6f78', '#3b3f48', 1.0), tanks.length);
   tanks.forEach(([x, y, z], i) => tank.setMatrixAt(i, mtx.makeTranslation(x, y + 0.45, z)));
   root.add(tank);
-  if (pads.length) {
-    const ring = new THREE.RingGeometry(0.82, 1, 24); ring.rotateX(-Math.PI / 2);
-    const padMesh = new THREE.InstancedMesh(ring, new THREE.MeshBasicMaterial({ color: '#f2e8c8' }), pads.length);
-    pads.forEach(([x, y, z, r], i) => padMesh.setMatrixAt(i, mtx.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(r, 1, r))));
-    root.add(padMesh);
-  }
-  const rl = new THREE.BufferGeometry(); rl.setAttribute('position', new THREE.Float32BufferAttribute(roofLights, 3));
-  root.add(new THREE.Points(rl, new THREE.PointsMaterial({ color: '#fff1d6', size: 0.32 })));
   // street lights between the buildings, so the city stands on lit streets
   if (MAP.streets) {
     // Singapore's street lights: a tall grey column (about 9 m) with an arm reaching over the road and a lamp head,
@@ -247,12 +295,6 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
     root.add(poles, lenses);
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sl, 3));
     root.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: '#ffe2b2', size: 0.25, transparent: true, opacity: 0.46, depthWrite: false })));
-  }
-  const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(edges, 3));
-  // (no outlines: real buildings don't have them)
-  if (crowns.p.length) {
-    const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(crowns.p, 3));
-    root.add(new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: '#e8eef8', side: THREE.DoubleSide })));
   }
   const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(red, 3));
   const redPts = new THREE.Points(rg, new THREE.PointsMaterial({ color: '#ff2a2a', size: 0.55, transparent: true }));

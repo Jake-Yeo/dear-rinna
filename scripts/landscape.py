@@ -115,6 +115,28 @@ bayfront = {}
 ways = {e['id']:e for e in elements if 'geometry' in e}
 for name,ids in [('shoppes',[1056849315,1056849314,1056849313]),('crystalNorth',[172013197]),('apple',[821764692])]:
     bayfront[name] = [flat([project(p['lon'],p['lat']) for p in ways[i]['geometry'][:-1]]) for i in ids]
+# The long sides of the wheel footprint give its diameter axis independently
+# of the irregular terminal building below it.
+def mapped_polygon(id):
+    return Polygon([project(p['lon'],p['lat']) for p in ways[id]['geometry']])
+wheel=mapped_polygon(230082125)
+edges=list(wheel.exterior.coords)
+a,b=max(zip(edges,edges[1:]),key=lambda p:math.dist(*p))
+if b[0]<a[0]: a,b=b,a
+angle=-math.atan2(b[1]-a[1],b[0]-a[0])
+fx,fz=wheel.centroid.coords[0]
+terminal=mapped_polygon(51761904)
+def local_ring(poly):
+    result=[]
+    for x,z in list(poly.exterior.coords)[:-1]:
+        dx,dz=x-fx,z-fz
+        result.extend([round(dx*math.cos(angle)-dz*math.sin(angle),3),
+                       round(dx*math.sin(angle)+dz*math.cos(angle),3)])
+    return result
+flyer=dict(centre=[round(fx,3),round(fz,3)],angle=round(angle,6),
+           slabs=[local_ring(terminal.buffer(-k,join_style='round')) for k in (0,.40,.82,1.26)],
+           planting=local_ring(terminal.buffer(-2.35)),
+           footprint=flat(list(terminal.exterior.coords)))
 with open(destination, 'w') as f:
-    json.dump(dict(about='OpenStreetMap contributors, ODbL; BBBike Singapore extract', paths=paths, parks=parks, trees=trees, crossings=crossings, mbfc=towers, museumFingers=fingers, museumPonds=ponds, merlionPark=merlion_park, merlion=statue_position, museumEntrance=canopy, merlionWalk=park_walk, merlionStairs=park_stairs, bayfront=bayfront), f, separators=(',', ':'))
+    json.dump(dict(about='OpenStreetMap contributors, ODbL; BBBike Singapore extract', paths=paths, parks=parks, trees=trees, crossings=crossings, mbfc=towers, museumFingers=fingers, museumPonds=ponds, merlionPark=merlion_park, merlion=statue_position, museumEntrance=canopy, merlionWalk=park_walk, merlionStairs=park_stairs, bayfront=bayfront, flyer=flyer), f, separators=(',', ':'))
 print(len(paths), 'surface paths;', len(parks), 'greens;', len(trees) // 2, 'mapped trees')

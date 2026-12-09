@@ -4,7 +4,7 @@ import landscape from './data/landscape.json';
 import { surfaceTexture, pointIrradiance } from './surfaces.js';
 import MAP from './data/marina.json';
 
-export const roadWidth = (kind, lanes) => Math.max(1.1, lanes * 0.62) + (kind === 0 ? 0.4 : 0);
+export const roadWidth = (kind, lanes) => Math.max(kind===5?.66:1.1, lanes * 0.62) + (kind === 0 ? 0.4 : 0);
 
 // Only installed fixtures should contribute to the geometry, baked light or live lights.
 export const promenadeLamps = [];
@@ -228,6 +228,7 @@ export function crossingPaint() {
 }
 
 export function roadSurface(lightMap, region) {
+  const kerbPositions=[], kerbColors=[], kerbIndices=[];
   const pos = [],
     section = [],
     indices = [];
@@ -235,6 +236,8 @@ export function roadSurface(lightMap, region) {
     const width = roadWidth(cls, lanes);
     let at = 0;
     const first = pos.length / 3;
+    const streetKerb=cls>0 && cls<5 && Math.hypot(line[0],line[2]-100)<260 && line.every((v,k)=>k%3!==1 || v<.9);
+
     for (let i = 0; i < line.length; i += 3) {
       const x = line[i],
         z = line[i + 2],
@@ -255,6 +258,20 @@ export function roadSurface(lightMap, region) {
           cls === 3 && lanes < 2 ? 1 : lanes,
           one && cls < 2 ? 1 : 0,
         );
+      }
+      if(streetKerb){
+        for(const side of [-1,1]){
+          const start=kerbPositions.length/3;
+          for(const [offset,height,brightness] of [[0,.005,.44],[.012,.029,.79],[.044,.031,1.],[.082,.031,.93]]){
+            const r=side*(width*.5+offset);
+            kerbPositions.push(x+dz/l*r,y+height,z-dx/l*r);
+            kerbColors.push(.105*brightness,.098*brightness,.087*brightness);
+          }
+          if(i)for(let j=0;j<3;j++){
+            const k=start+j;
+            kerbIndices.push(k-8,k,k+1,k-8,k+1,k-7);
+          }
+        }
       }
       if (i) {
         const j = first + (i / 3) * 2;
@@ -301,8 +318,8 @@ export function roadSurface(lightMap, region) {
         float fw=max(fwidth(v.x),0.003), gutter=v.z*.5-abs(v.x), pitch=v.z/v.w;
         float divider=abs(fract((v.x+v.z*.5)/pitch+.5)-.5)*pitch;
         float dash=abs(fract(v.y/1.85+.5)-.5)*1.85;
-        float ink=stripe(divider,.022,fw)*stripe(dash,.36,max(fwidth(v.y),.005))*smoothstep(.1,.22,gutter);
-        float edge=stripe(abs(gutter-.065),.022,fw)*vYellow;
+        float ink=stripe(divider,.0135,fw)*stripe(dash,.36,max(fwidth(v.y),.005))*smoothstep(.1,.22,gutter);
+        float edge=stripe(abs(gutter-.065),.012,fw)*vYellow;
         float keepPaint = texture2D(junctionMap,(vXZ-region.xy)/region.z).r; ink *= keepPaint; edge *= keepPaint;
         vec3 lamps=texture2D(lightMap,(vXZ-region.xy)/region.z).rgb;
         vec2 uv = vXZ / .578;
@@ -324,5 +341,20 @@ export function roadSurface(lightMap, region) {
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'Mapped carriageways and lane paint';
+  const kerbGeometry=new THREE.BufferGeometry();
+  kerbGeometry.setAttribute('position',new THREE.Float32BufferAttribute(kerbPositions,3));
+  kerbGeometry.setAttribute('color',new THREE.Float32BufferAttribute(kerbColors,3));
+  kerbGeometry.setIndex(kerbIndices);
+  const concrete=new THREE.ShaderMaterial({vertexColors:true,side:THREE.DoubleSide,
+    uniforms:{lightMap:{value:lightMap},junctionMap:mat.uniforms.junctionMap,region:{value:region}},
+    vertexShader:`varying vec3 tint; varying vec2 xz; void main(){tint=color; xz=position.xz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec3 tint; varying vec2 xz; uniform vec3 region; uniform sampler2D junctionMap, lightMap;
+    void main(){vec2 uv=(xz-region.xy)/region.z; if(texture2D(junctionMap,uv).r<.92)discard;
+    vec3 spill=texture2D(lightMap,uv).rgb; gl_FragColor=vec4(tint*(.22+spill*2.1),1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    }`});
+  const kerbs=new THREE.Mesh(kerbGeometry,concrete);
+  kerbs.name='Raised kerbs along surface streets'; mesh.add(kerbs);
   return mesh;
 }

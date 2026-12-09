@@ -176,7 +176,7 @@ export function nearTraffic(root, roads, roadAttrs, movement) {
         seed = movement[c.i + 3];
       transform.position.set(c.x, c.y > 0.88 ? c.y + 0.01 : 0.78, c.z);
       transform.rotation.y = c.heading;
-      transform.scale.set(0.93 + seed * 0.18, 1, 1);
+      transform.scale.set(.84 + seed*.34, seed>.68?1.22:.92, .94+seed*.12);
       transform.updateMatrix();
       for (const m of batches) m.setMatrixAt(j, transform.matrix);
       exterior.setColorAt(j, paints[Math.floor(seed * paints.length)]);

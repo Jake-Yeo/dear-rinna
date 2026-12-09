@@ -1,3 +1,8 @@
 Asphalt 02 | https://polyhaven.com/a/asphalt_02 | Rob Tuytel | CC0
 Concrete Pavement 02 | https://polyhaven.com/a/concrete_pavement_02 | Charlotte Baglioni | CC0
 Grass Ground | https://polyhaven.com/a/grass_ground | Charlotte Baglioni | CC0
+
+financial-elevations.webp | Aerial view of Marina Bay Financial Centre, Singapore, at night (2012) | Nicolas Lannuzel | https://commons.wikimedia.org/wiki/File:Aerial_view_of_Marina_Bay_Financial_Centre,_Singapore,_at_night_-_20121010.jpg | CC BY-SA 2.0 https://creativecommons.org/licenses/by-sa/2.0/ | Perspective-corrected facade extracts, black-level and exposure adjustments; adaptation licensed CC BY-SA 2.0.
+hotel-elevations.webp | Marina Bay Sands at night (2016) | Maksym Kozlenko | https://commons.wikimedia.org/wiki/File:2016-04-05_Marina_Bay_Sands_at_night_01.jpg | CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/ | Perspective-corrected facade extracts, black-level and exposure adjustments; adaptation licensed CC BY-SA 4.0.
+districts.webp | Street routes, footprints and green space | © OpenStreetMap contributors | https://www.openstreetmap.org/copyright | ODbL.
+relief.json | Terrain elevation derived from Mapzen Terrain Tiles, N01E103 | https://registry.opendata.aws/terrain-tiles/ | https://github.com/tilezen/joerd/blob/master/docs/attribution.md
