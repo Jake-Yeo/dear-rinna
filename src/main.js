@@ -269,8 +269,9 @@ const audio = createAudio();
 {
   const launch = fw.launch.bind(fw);
   fw.launch = (target, o = {}) => {
-    audio.launch(camera.position.distanceTo(target), o.delay || 0);
-    launch(target, { ...o, onBurst: p => { o.onBurst?.(p); audio.burst(camera.position.distanceTo(p), o.style === 'heart'); } });
+    const gain = o.quiet ? 0.4 : 1;
+    audio.launch(camera.position.distanceTo(target), o.delay || 0, gain);
+    launch(target, { ...o, onBurst: p => { o.onBurst?.(p); audio.burst(camera.position.distanceTo(p), o.style === 'heart', gain); } });
   };
   const releaseAt = lanterns.releaseAt.bind(lanterns);
   lanterns.releaseAt = p => { audio.whoosh(); releaseAt(p); };
@@ -374,7 +375,7 @@ function loadPhotoManifest() {
 const look = V(0, 0, 0), pos = V(0, 0, 0);
 const tLook = V(0, 0, 0), tPos = V(0, 0, 0);
 let layout = {};
-let routes = null, finViews = [];
+let routes = null, finViews = [], finShow = null;
 function computeLayout() {
   // The opening view is the classic one from Merlion Park: the Merlion close on the right,
   // spouting into the bay, with Marina Bay Sands across the water. The camera
@@ -478,7 +479,8 @@ $('replayBtn').addEventListener('click', () => scrollTo({ top: 0, behavior: 'smo
 const finNext = $('finNext');
 finNext.addEventListener('click', () => {
   if (!finViews) return;
-  const s = restT % VIEW_S;
+  if (restT < SHOW_T) { restT = Math.max(restT, SHOW_T - DIP_S); return; }   // during the fireworks: on to the views
+  const s = (restT - SHOW_T) % VIEW_S;
   if (s < VIEW_S - DIP_S) restT += VIEW_S - DIP_S - s;
 });
 // or pick one from the list of every view by name: dip to dark and cut straight to it
@@ -492,9 +494,10 @@ finScenes.addEventListener('click', e => {
       const b = document.createElement('button'); b.type = 'button'; b.textContent = v.place; b.dataset.i = i;
       b.addEventListener('click', ev => {
         ev.stopPropagation(); finList.hidden = true; finScenes.setAttribute('aria-expanded', 'false');
-        if (i === viewIdx) return;
+        if (i === viewIdx && restT >= SHOW_T) return;
         jumpTo = i;
-        const s = restT % VIEW_S;
+        if (restT < SHOW_T) { restT = Math.max(restT, SHOW_T - DIP_S); return; }
+        const s = (restT - SHOW_T) % VIEW_S;
         if (s < VIEW_S - DIP_S) restT += VIEW_S - DIP_S - s;
       });
       finList.append(b);
@@ -790,6 +793,9 @@ function buildRoutes() {
   // growing up; each is framed so the sky (where the fireworks go up) stays in shot, and drifts a little while it's on
   // fov: the lens of the photo the view is framed on: one number, or [start, end] for a slow zoom across the view
   const view = (a, b, la, lb, place = '', fov = null) => ({ a: V(...a), b: V(...b), la: V(...la), lb: V(...lb), place, fov });
+  // the birthday fireworks: first, from Merlion Park's waterfront across the open bay, the whole sky clear
+  // over Marina Bay Sands, the lotus and the Flyer (where the crowds stand for the countdown)
+  finShow = { from: restPos.clone(), fromLook: restLook.clone(), a: V(2, 2.5, 128), b: V(1.2, 2.6, 126.5), la: V(-12, 22, 0), lb: V(-12, 22.5, 0), fov: 60, place: 'Fireworks over the bay' };
   finViews = [
     { a: restPos.clone(), b: restPos.clone().add(V(0.4, 0.3, -1.2)), la: restLook.clone(), lb: restLook.clone().add(V(0, 1.2, 0)), place: 'Merlion Park' },
     view([31, 44.6, -9.5], [30, 44.8, -9.2], [-30, 40, -3], [-30, 40.3, -2.6], 'Infinity Pool'),      // along the SkyPark pool, the city beyond its edge
@@ -844,13 +850,23 @@ let lastCh = '', lanternsWarm = false, memFocus = 0, shownPhoto = -1;
 // the finale's resting views: every VIEW_S seconds a soft dip to dark and on to the next one
 const finPlace = $('finPlace');
 const FIN_REST = 0.9, VIEW_S = Number(QS.get('viewS')) || 10, DIP_S = Math.min(0.8, VIEW_S * 0.15), cutEl = $('cut');   // ?viewS= is for testing
-let restT = 0, viewIdx = 0, viewShift = 0, jumpTo = null, lastK = 0, snapCam = false, cycleFade = 0, cutFlash = 0, lastDark = 0;
+// the ending opens with the whole orchestrated show from one clear spot, then the views begin (the fireworks go on, quieter)
+const SHOW_GLIDE = 4, SHOW_START = 2.5, SHOW_T = Number(QS.get('showS')) || 46;   // ?showS= is for testing
+let restT = 0, viewIdx = -1, viewShift = 0, jumpTo = null, lastK = -1, snapCam = false, cycleFade = 0, cutFlash = 0, lastDark = 0;
 function restPose(T) {
+  if (T < SHOW_T) {
+    // gliding from Merlion Park to the viewing spot, then holding still (a slow drift) for the show
+    if (viewIdx !== -1) { viewIdx = -1; finPick?.(); }
+    cycleFade = smooth(SHOW_T - DIP_S, SHOW_T, T);
+    const v = finShow, g = smooth(0, SHOW_GLIDE, T), u = Math.max(0, T - SHOW_GLIDE) / (SHOW_T - SHOW_GLIDE);
+    return { pos: v.from.clone().lerp(v.a.clone().lerp(v.b, u), g), look: v.fromLook.clone().lerp(v.la.clone().lerp(v.lb, u), g), fov: v.fov };
+  }
+  T -= SHOW_T;
   const k = Math.floor(T / VIEW_S), s = T - k * VIEW_S, u = s / VIEW_S, L = finViews.length;
   if (k !== lastK) { lastK = k; if (jumpTo != null) { viewShift = ((jumpTo - k) % L + L) % L; jumpTo = null; } }   // a view picked from the list: cut to it in the dark
   const i = (k + viewShift) % L;
   if (i !== viewIdx) { viewIdx = i; snapCam = true; finPick?.(); }     // switched while the screen is dark
-  cycleFade = Math.max(smooth(VIEW_S - DIP_S, VIEW_S, s), k === 0 ? 0 : 1 - smooth(0, DIP_S, s));
+  cycleFade = Math.max(smooth(VIEW_S - DIP_S, VIEW_S, s), 1 - smooth(0, DIP_S, s));   // (the first view too: the show dips to dark before it)
   const v = finViews[i], e = smooth(0, 1, u) * 0.5 + u * 0.5;   // an unhurried drift
   if (v.follow != null && bay.boats?.[v.follow]) {
     // riding alongside a bumboat across the bay: just off its south side and low over the water, looking north
@@ -888,7 +904,7 @@ function frame() {
     const since = (now - startT) / 1000;
     let pose = routePose(ai, p);
     if (id === 'ch-finale' && p >= FIN_REST) { restT += dt; pose = restPose(restT); }
-    else if (restT > 0) { if (viewIdx !== 0) { cutFlash = 1; snapCam = true; } restT = 0; viewIdx = 0; viewShift = 0; jumpTo = null; lastK = 0; cycleFade = 0; }   // scrolled back up mid-cycle: cut back to the flight
+    else if (restT > 0) { if (viewIdx > 0) { cutFlash = 1; snapCam = true; } restT = 0; viewIdx = -1; viewShift = 0; jumpTo = null; lastK = -1; cycleFade = 0; }   // scrolled back up mid-cycle: cut back to the flight
     {   // the lens: a finale view's own, else the default; eased, but cut while the screen is dark between views
       const want = (CAM && CAM[6]) ? CAM[6] - 48 : pose.fov != null ? pose.fov - 48 : 0;
       const next = snapCam ? want : fovShift + (want - fovShift) * Math.min(1, dt * 3);
@@ -940,7 +956,7 @@ function frame() {
     finCap.style.opacity = id === 'ch-finale' ? String(smooth(0.83, 0.9, p)) : '0';
     finEnd.style.opacity = id === 'ch-finale' ? String(smooth(0.87, 0.95, p)) : '0';
     // the place's name, in the postcard views that are of somewhere she'll remember
-    const place = id === 'ch-finale' && p >= FIN_REST ? finViews[viewIdx]?.place || '' : '';
+    const place = id === 'ch-finale' && p >= FIN_REST ? (viewIdx === -1 ? finShow?.place : finViews[viewIdx]?.place) || '' : '';
     if (place && finPlace.textContent !== place) finPlace.textContent = place;
     finPlace.style.opacity = place ? (1 - cycleFade).toFixed(3) : '0';
     const finOn = id === 'ch-finale' && p >= FIN_REST;
@@ -948,8 +964,18 @@ function frame() {
     if (!finOn && !finList.hidden) finList.hidden = true;
     if (id !== 'ch-memories') $('memCap').style.opacity = '0';
     if (id === 'ch-finale') {
-      if (!finaleShown) { finaleShown = true; show.reset(); }
-      if (p > 0.78) show.update(dt);   // the orchestrated show, round and round while she watches
+      if (!finaleShown) { finaleShown = true; nextFw = 0.8; }
+      const atRest = p >= FIN_REST;
+      if (atRest && restT < SHOW_START) show.reset();
+      if (atRest && restT < SHOW_T) { if (restT >= SHOW_START) show.update(dt); }   // the orchestrated show, once, from the viewing spot
+      else if (p > 0.78) {
+        // before and after it: a shell now and then, softer, wherever she's looking
+        nextFw -= dt;
+        if (nextFw <= 0) {
+          nextFw = 2.2 + Math.random() * 2.8;
+          fw.launch(showAt.sky(Math.random() * 1.3 - 0.65, 0.25 + Math.random() * 0.45), { quiet: true, ...(Math.random() < 0.15 ? { style: 'heart', palette: fw.palettes[1] } : {}) });
+        }
+      }
     }
     if (id !== 'ch-finale') finaleShown = false;
     tPos.copy(pose.pos); tLook.copy(pose.look);

@@ -119,20 +119,20 @@ export function createAudio() {
 
   // ── fireworks ──────────────────────────────────────────────────────────────
   // distance in scene units (1 unit = 5 m); sound takes its time across the water
-  function launch(dist, delay = 0) {
+  function launch(dist, delay = 0, gain = 1) {
     if (!ctx || muted) return;
     const t = ctx.currentTime + delay + Math.min(2, dist * 5 / 343 * 0.6);
     const n = ctx.createBufferSource(); n.buffer = noiseBuffer(1.4);
     const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 6;
     f.frequency.setValueAtTime(830.6, t); f.frequency.exponentialRampToValueAtTime(2217.5, t + 1.2);   // A-flat up to D-flat, in the song's key
-    const g = ctx.createGain(), v = 0.07 / (1 + dist / 120);
+    const g = ctx.createGain(), v = 0.07 * gain / (1 + dist / 120);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.15); g.gain.linearRampToValueAtTime(0, t + 1.25);
     n.connect(f); f.connect(g); g.connect(sfx); n.start(t); n.stop(t + 1.4);
   }
-  function burst(dist, big = false) {
+  function burst(dist, big = false, gain = 1) {
     if (!ctx || muted) return;
     const t = ctx.currentTime + Math.min(2.4, dist * 5 / 343 * 0.6);
-    const v = (big ? 0.55 : 0.42) / (1 + dist / 140);   // sits under the music
+    const v = (big ? 0.55 : 0.42) * gain / (1 + dist / 140);   // sits under the music
     // the thump
     const o = ctx.createOscillator(), og = ctx.createGain();
     o.frequency.setValueAtTime(138.6, t); o.frequency.exponentialRampToValueAtTime(34.65, t + 0.5);   // D-flat down to a low D-flat

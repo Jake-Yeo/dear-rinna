@@ -61,7 +61,7 @@ export function createFireworks(scene, { max = 16000 } = {}) {
   function explode(p, style, palette, scale = 1) {
     const flash=flashes[0].intensity < flashes[1].intensity ? flashes[0] : flashes[1];
     flash.position.copy(p);flash.color.set(palette[0]).lerp(whiteFlash,.28);
-    flash.intensity=style==='willow'||style==='kamuro'?690:980;
+    flash.intensity=style==='kamuro'?380:style==='willow'?690:980;
     if (style === 'comet') {
       // a comet: no shell at the top, only its glittering head fizzing out
       for (let k = 0; k < 24; k++) spawn(p.x, p.y, p.z, (Math.random() - 0.5) * 3, (Math.random() - 0.3) * 3, (Math.random() - 0.5) * 3, palette[k % 2], 1.4, 0.6 + Math.random() * 0.6, 2);
@@ -77,7 +77,7 @@ export function createFireworks(scene, { max = 16000 } = {}) {
       spawn(p.x, p.y, p.z, 0, 0, 0, '#ffffff', 14, 0.18, 0);
       return;
     }
-    const n0 = style === 'willow' ? 260 : style === 'kamuro' ? 320 : style === 'heart' ? 220 : style === 'crackle' ? 240 : 200 + (Math.random() * 120 | 0);
+    const n0 = style === 'willow' ? 260 : style === 'kamuro' ? 220 : style === 'heart' ? 220 : style === 'crackle' ? 240 : 200 + (Math.random() * 120 | 0);
     const n = Math.round(n0 * (0.35 + 0.65 * scale));
     const speed = (style === 'willow' || style === 'kamuro' ? 9.5 : 14 + Math.random() * 6) * scale;
     for (let i = 0; i < n; i++) {
@@ -100,7 +100,7 @@ export function createFireworks(scene, { max = 16000 } = {}) {
       spawn(p.x, p.y, p.z, vx, vy, vz, c, style === 'willow' ? 1.6 : 2.2, l, Math.random() < 0.25 ? 2 : 0);
     }
     // bright flash at the centre
-    spawn(p.x, p.y, p.z, 0, 0, 0, '#ffffff', 14 * scale, 0.18, 0);
+    spawn(p.x, p.y, p.z, 0, 0, 0, '#ffffff', (style === 'kamuro' ? 6 : 14) * scale, 0.18, 0);
   }
 
   function launch(target, { style, palette, delay = 0, onBurst, from, rise, scale = 1 } = {}) {
@@ -138,7 +138,7 @@ export function createFireworks(scene, { max = 16000 } = {}) {
       const kd = kind[i];
       const kdrag = kd === 1 ? 1 : kd === 4 ? hang : drag;
       vel[i * 3] *= kdrag; vel[i * 3 + 1] = vel[i * 3 + 1] * kdrag - (kd === 1 ? 0 : kd === 4 ? 1.6 : 4.2) * dt; vel[i * 3 + 2] *= kdrag;
-      if (kd === 4 && Math.random() < 6 * dt) spawn(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], 0, -0.6, 0, '#ffb04a', 1.0, 0.9, 2);   // the gold drips a trail as it hangs
+      if (kd === 4 && Math.random() < 1.2 * dt) spawn(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], 0, -0.6, 0, '#ffb04a', 1.0, 0.9, 2);   // the gold drips a trail as it hangs
       if (kd === 3 && !popped[i] && life[i] < maxLife[i] * 0.5) {
         // the crackle: each star bursts into a few white flecks with a snap of light
         popped[i] = 1; life[i] = Math.min(life[i], 0.12); size[i] = 3.2; col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = 1;
