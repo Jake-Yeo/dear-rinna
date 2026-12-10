@@ -973,7 +973,9 @@ function frame() {
     // the finale's words wait until we're home at Merlion Park
     // (hidden, not reset, everywhere else, or they'd flash past as the finale's section slides into view)
     finCap.style.opacity = id === 'ch-finale' ? String(smooth(0.83, 0.9, p)) : '0';
-    finEnd.style.opacity = id === 'ch-finale' ? String(smooth(0.87, 0.95, p)) : '0';
+    const endA = id === 'ch-finale' ? smooth(0.87, 0.95, p) : 0;
+    finEnd.style.opacity = String(endA);
+    finEnd.classList.toggle('live', endA > 0.6);   // tappable only once it can be seen
     // the place's name, in the postcard views that are of somewhere she'll remember
     const place = id === 'ch-finale' && p >= FIN_REST ? (viewIdx === -1 ? finShow?.place : finViews[viewIdx]?.place) || '' : '';
     if (place && finPlace.textContent !== place) finPlace.textContent = place;
