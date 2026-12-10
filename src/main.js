@@ -217,7 +217,6 @@ function warmUp() {
     window.__soften?.(scene);
     settle();
     window.__progress?.(0.85);
-    audio.prepare();   // the sound engine, built now (silent) so "Open" only has to switch it on
     await nextFrame();
     uploadTextures(scene);
     window.__progress?.(0.9);

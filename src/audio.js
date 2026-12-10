@@ -165,12 +165,8 @@ export function createAudio() {
 
   return {
     // call from the Open tap: browsers only allow sound to start from a tap
-    // Build the whole sound engine ahead of time (while the page loads), paused and silent, so the tap on
-    // "Open" only has to switch it on: the music starts at once instead of after a stall.
-    prepare() {
-      if (ctx || started) return;
-      try { build(); } catch (e) { ctx = null; }
-    },
+    // (the engine must be created here, inside the tap and after the page asks iOS for a "playback" audio
+    // session; built any earlier, iPhones lock it to the ringer switch and it plays nothing on silent)
     start() {
       if (started) return;
       started = true;
