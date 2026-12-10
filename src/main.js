@@ -754,7 +754,11 @@ function buildRoutes() {
     view([-30, 5, 150], [-28, 5.5, 147], [60, 20, 150], [60, 21, 153]),                                // Fullerton and the towers, the traffic on the bridge
     view([40, 6, 40], [42, 6.5, 43], [90, 20, 150], [91, 21, 152]),                                    // the skyline from Marina South
     view([10, 2, 232], [12, 2.2, 234], [40, 4, 250], [41, 4.3, 251]),                                  // along the river at Boat Quay
-    view([100, 60, 120], [104, 60, 122], [150, 0, 200], [152, 0, 201], 'Raffles Place'),               // down among the towers
+    view([104, 10, 154], [103, 10.5, 156], [64, 3, 176], [64, 3.5, 177], 'Raffles Place'),             // down the park between the towers
+    view([-85, 65, 100], [-80, 66, 96], [-38, 2, 32], [-37, 2, 33]),                                    // high over the lotus, MBS and the Gardens
+    view([-105, 8, 52], [-102, 8.5, 50], [-60, 8, 12], [-58, 8.5, 12], 'The Helix Bridge'),              // the Helix curving towards MBS
+    view([-40, 9, 168], [-42, 9.5, 166], [-65, 3, 146], [-65, 3.5, 147], 'The Esplanade'),            // close by the durians, their sunshades lit
+    { follow: 0, place: '' },                                                                            // out on the water with a bumboat
     view([-30, 64, 200], [-26, 66, 194], [0, 30, -12], [2, 32, -12]),                                 // the whole bay from above
   ];
   routes = [
@@ -782,6 +786,12 @@ function restPose(T) {
   if (i !== viewIdx) { viewIdx = i; snapCam = true; }     // switched while the screen is dark
   cycleFade = Math.max(smooth(VIEW_S - DIP_S, VIEW_S, s), k === 0 ? 0 : 1 - smooth(0, DIP_S, s));
   const v = finViews[i], e = smooth(0, 1, u) * 0.5 + u * 0.5;   // an unhurried drift
+  if (v.follow != null && bay.boats?.[v.follow]) {
+    // riding alongside a bumboat across the bay: just off its south side and low over the water, looking north
+    // past it to the skyline, so the boat and the city move against each other
+    const b = bay.boats[v.follow].position;
+    return { pos: V(b.x - 2.5 + 2 * e, 1.5, b.z - 7.5), look: V(b.x + 1, 1.9, b.z + 10) };
+  }
   return { pos: v.a.clone().lerp(v.b, e), look: v.la.clone().lerp(v.lb, e) };
 }
 const finCap = document.querySelector('#ch-finale .cap.top'), finEnd = document.querySelector('#ch-finale .cap.end');

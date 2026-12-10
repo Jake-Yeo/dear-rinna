@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import landscape from './data/landscape.json';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { plantingSpace, inRing, promenadeLamps } from './streets.js';
+import { plantingSpace, inRing, promenadeLamps, rafflesPlace } from './streets.js';
 import { groveLandscape } from './garden-paths.js';
 import { inlandRelief } from './relief.js';
 import { gardenTerrain } from './landscape.js';
@@ -97,6 +97,8 @@ export function createShore(scene) {
     if (planted.some(t => Math.hypot(t[0] - x, t[2] - z) < 2.7)) continue;
     planted.push([x, terrain.height(x, z), z, R(0.74, 0.99), R(0, Math.PI * 2)]);
   }
+  // Raffles Place's rows of rain trees (not in the map)
+  for (const [x, z] of rafflesPlace.trees) planted.push([x, LAND_Y, z, R(0.62, 0.8), R(0, Math.PI * 2)]);
   root.add(rainTrees(planted));
   const pl = [];
   for (let x = -28; x < 58; x += 3.6) {

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import landscape from './data/landscape.json';
 import { MAP } from './osmcity.js';
 import { surfaceTexture, pointIrradiance } from './surfaces.js';
-import { roadWidth, streetNetwork, promenadeLamps } from './streets.js';
+import { roadWidth, streetNetwork, promenadeLamps, rafflesPlace } from './streets.js';
 
 const X0 = -360, Z0 = -260, SPAN = 720, N = 2048;   // the painted area, in scene units, and its size in pixels
 const px = u => (u / SPAN) * N;
@@ -117,6 +117,9 @@ function paint() {
     lampList.push([x+armX*.6, z+armZ*.6, cls===0?1.1:0.9, 1.35]);
   }
   for (const [x,z] of promenadeLamps) { wallGlow(x,z, 2.9, '255,222,181', 0.32); lampList.push([x, z, 1.0, 0.6]); }
+  // Raffles Place's rain trees are uplit from the lawn: a warm spot at each trunk lights the canopy from below
+  // (the trees read this map), and leaves a small bright patch on the grass round the fitting
+  for (const [x, z] of rafflesPlace.trees) { wallGlow(x, z, 1.7, '255,214,160', 0.7); glow(x, z, 0.9, '255,214,160', 0.22); }
   // the lamps in a grid, one per 2-unit cell, for the shader to find the few near each spot of ground
   const G = SPAN / 2, grid = new Float32Array(G * G * 4);
   for (const [x, z, k, hh] of lampList) {

@@ -522,48 +522,129 @@ function makeDurians() {
 }
 
 // ── bumboats crossing the bay
-function makeBoat() {
+// The river cruise bumboats, after photos of the boats on the Singapore River: a long, low hull rising to a high
+// bow with the traditional painted eye, tyre fenders along its sides, an open saloon of benches and passengers
+// under a flat roof, lit by tube lights, with red lanterns along the eaves of the old-style ones, in a few
+// liveries, and a warm patch of their light on the water.
+const LIVERIES = {
+  // dark green hull, red sheer strake, cream roof, red lanterns: the commonest look on the river
+  classic: { hull: '#1f3a2c', rail: '#9a2a22', roof: '#e6dfcc', roofE: '#2a2620', wood: '#7a2a22', strip: null, lanterns: true },
+  // the water taxis: navy hull, gold strake, teal roof, an LED strip
+  taxi:    { hull: '#1c2a44', rail: '#c9a54a', roof: '#3a8a8c', roofE: '#102a2a', wood: '#e0dccf', strip: '#a8d8ff', lanterns: false },
+  // ochre strake on green, as in the photo by Elgin Bridge
+  green:   { hull: '#24452f', rail: '#c8902f', roof: '#efe8d6', roofE: '#2a2620', wood: '#b8862f', strip: null, lanterns: true },
+  // deep red hull, cream strake, red roof, a pink-white LED strip
+  cream:   { hull: '#4a1a16', rail: '#e8dcc0', roof: '#b83a2c', roofE: '#3a1210', wood: '#e8dcc0', strip: '#ffd0e0', lanterns: false },
+};
+const boatTemplates = {};
+function makeBoat(livery = 'classic') {
+  if (!boatTemplates[livery]) boatTemplates[livery] = buildBoat(LIVERIES[livery]);
+  return boatTemplates[livery].clone();
+}
+function buildBoat(L) {
+  // Proportions from photos of the Singapore River boats: about 18 m long and 4 m wide; a long, low hull whose
+  // sheer sweeps up into a high, pointed bow; an open cabin (a painted waist-high wall, wooden posts, rows of
+  // benches) under a flat roof with a painted fascia. Units here: the boat is about 4.4 long (scaled down after).
   const g = new THREE.Group();
-  const stations = [[-1.62,0.27,0.42],[-1.35,0.50,0.40],[-0.6,0.56,0.38],[0.65,0.54,0.38],[1.18,0.40,0.46],[1.58,0.15,0.56],[1.79,0.02,0.62]];
-  const planks = [], c = new THREE.Color(), colors = [];
-  function face(a,b,d,e,tone) {
-    c.set(tone);
-    for (const p of [a,b,d,a,d,e]) { planks.push(...p); colors.push(c.r,c.g,c.b); }
-  }
-  for (let i = 1; i < stations.length; i++) {
-    const [xa,wa,ya] = stations[i-1], [xb,wb,yb] = stations[i];
-    for (const side of [-1,1]) {
-      face([xa,0.01,side*wa*.68],[xb,0.01,side*wb*.68],[xb,yb,side*wb],[xa,ya,side*wa], '#614939');
-      face([xa,ya,side*wa],[xb,yb,side*wb],[xb,yb+.052,side*wb],[xa,ya+.052,side*wa], '#ad674c');
+  const col = new THREE.Color();
+  const parts = {};   // material key -> [geometries]
+  const add = (key, geo, color) => {
+    geo = geo.index ? geo.toNonIndexed() : geo;
+    if (color) { col.set(color); const n = geo.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([col.r, col.g, col.b], i * 3); geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); }
+    (parts[key] ||= []).push(geo);
+  };
+  // ── hull: lofted from stations [x, half-beam at the gunwale, gunwale height, half-beam at the chine]
+  const st = [[-2.2, .78, .62, .62], [-1.9, .9, .58, .74], [-1.2, .95, .55, .78], [0, .95, .55, .78], [1.0, .9, .58, .7], [1.6, .72, .68, .48], [2.0, .42, .84, .22], [2.28, .06, 1.0, .02]];
+  const P = [], C = [];
+  const tri = (a, b, c, tone) => { P.push(...a, ...b, ...c); col.set(tone); for (let i = 0; i < 3; i++) C.push(col.r, col.g, col.b); };
+  const quad = (a, b, c, d, tone) => { tri(a, b, c, tone); tri(a, c, d, tone); };
+  for (let i = 1; i < st.length; i++) {
+    const [xa, wa, ha, ba] = st[i - 1], [xb, wb, hb, bb] = st[i];
+    for (const s of [-1, 1]) {
+      const A = y => [xa, y, s * (ba + (wa - ba) * Math.min(1, y / ha))], B = y => [xb, y, s * (bb + (wb - bb) * Math.min(1, y / hb))];
+      quad([xa, 0, s * ba * .8], [xb, 0, s * bb * .8], B(.04), A(.04), '#141414');                   // bottom
+      quad(A(.04), B(.04), B(hb - .17), A(ha - .17), L.hull);                                     // topsides
+      quad(A(ha - .17), B(hb - .17), B(hb - .13), A(ha - .13), '#e9e4d6');                         // the thin white line
+      quad(A(ha - .13), B(hb - .13), B(hb), A(ha), L.rail);                                       // the coloured sheer strake
+      quad(A(ha), B(hb), [xb, hb + .05, s * wb * 1.02], [xa, ha + .05, s * wa * 1.02], '#2a1d14');   // capping rail
     }
-    face([xa,ya,-wa],[xa,ya,wa],[xb,yb,wb],[xb,yb,-wb], '#786044');
+    quad([xa, .45, -wa * .97], [xa, .45, wa * .97], [xb, .45, wb * .97], [xb, .45, -wb * .97], '#5a4632');   // deck
   }
+  quad([-2.2, 0, -.62 * .8], [-2.2, 0, .62 * .8], [-2.2, .62, .78], [-2.2, .62, -.78], L.hull);   // transom
   const hull = new THREE.BufferGeometry();
-  hull.setAttribute('position', new THREE.Float32BufferAttribute(planks,3));
-  hull.setAttribute('color', new THREE.Float32BufferAttribute(colors,3)); hull.computeVertexNormals();
-  g.add(new THREE.Mesh(hull,new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:0.54,emissive:'#211c18'})));
-  const wood = [], panes = [], trim = [];
-  for (const side of [-1,1]) {
-    wood.push(new THREE.BoxGeometry(2.1,.19,.055).translate(-.14,.55,side*.43));
-    for(let i=0;i<=6;i++) wood.push(new THREE.BoxGeometry(.038,.47,.05).translate(-1.18+i*.35,.83,side*.43));
-    for(let i=0;i<6;i++) {
-      const x=-1.0+i*.35;
-      panes.push(new THREE.BoxGeometry(.30,.30,.024).translate(x,.83,side*.40));
-      trim.push(new THREE.BoxGeometry(.26,.027,.036).translate(x,.97,side*.42));
-    }
+  hull.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); hull.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); hull.computeVertexNormals();
+  g.add(new THREE.Mesh(hull, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: .55, emissive: '#1a1612' })));
+  // ── the cabin: a painted waist-high wall round an open saloon, posts holding up the roof
+  const x0 = -1.75, x1 = 1.35, yD = .45, yR = 1.32, hw = .84;
+  for (const s of [-1, 1]) {
+    add('wood', new THREE.BoxGeometry(x1 - x0, .3, .04).translate((x0 + x1) / 2, yD + .15, s * hw), L.wood);      // waist wall
+    add('wood', new THREE.BoxGeometry(x1 - x0, .035, .09).translate((x0 + x1) / 2, yD + .31, s * hw), '#3a2618');  // its rail
+    for (let i = 0; i <= 8; i++) add('wood', new THREE.BoxGeometry(.05, yR - yD, .05).translate(x0 + i * (x1 - x0) / 8, (yD + yR) / 2, s * hw), '#4a2a1c');
   }
-  const roof = new THREE.CylinderGeometry(1,1,.12,24).scale(1.37,1,.57).translate(-.16,1.09,0);
-  batch(wood, new THREE.MeshStandardMaterial({color:'#6e5340',roughness:.43,emissive:'#251c16'}));
-  batch(panes, new THREE.MeshStandardMaterial({color:'#3a525c',emissive:'#b48e61',emissiveIntensity:.42,metalness:.35,roughness:.17}));
-  batch(trim, new THREE.MeshBasicMaterial({color:'#f1c28a'}));
-  g.add(new THREE.Mesh(roof,new THREE.MeshStandardMaterial({color:'#723d32',emissive:'#3f2825',roughness:.56})));
-  function batch(parts, material) { g.add(new THREE.Mesh(mergeGeometries(parts),material)); }
+  add('wood', new THREE.BoxGeometry(.04, .3, hw * 2).translate(x0, yD + .15, 0), L.wood);
+  // benches across the saloon, an aisle down the middle
+  for (let i = 0; i < 7; i++) for (const s of [-1, 1]) {
+    const x = x0 + .3 + i * .4;
+    add('wood', new THREE.BoxGeometry(.12, .05, .62).translate(x, yD + .2, s * .47), '#7a5a3a');
+    add('wood', new THREE.BoxGeometry(.03, .2, .62).translate(x - .07, yD + .32, s * .47), '#7a5a3a');
+  }
+  // ── the roof: a flat canopy with a painted fascia all round, slightly overhanging
+  add('roof', new THREE.BoxGeometry(x1 - x0 + .3, .05, hw * 2 + .2).translate((x0 + x1) / 2, yR + .03, 0), L.roof);
+  for (const s of [-1, 1]) add('trim', new THREE.BoxGeometry(x1 - x0 + .3, .09, .025).translate((x0 + x1) / 2, yR, s * (hw + .1)), L.rail);
+  for (const x of [x0 - .15, x1 + .15]) add('trim', new THREE.BoxGeometry(.025, .09, hw * 2 + .2).translate(x, yR, 0), L.rail);
+  // the helmsman's stand at the stern, and a short mast with a flag
+  add('wood', new THREE.BoxGeometry(.3, .35, .4).translate(-2.0, yD + .18, 0), '#3a2618');
+  add('wood', new THREE.CylinderGeometry(.015, .015, .45, 4).translate(.9, yR + .25, 0), '#d8d8d8');
+  add('flag', new THREE.PlaneGeometry(.22, .14).translate(1.01, yR + .4, 0), '#c8102e');
+  add('flag', new THREE.PlaneGeometry(.22, .07).translate(1.01, yR + .3, 0), '#f4f4f4');
+  // ── passengers on the benches, in all sorts of clothes
+  const shirts = ['#1d2433', '#e8e4dc', '#7a2430', '#2f5a6e', '#3a3a3a', '#c9a24a', '#5a3a6a', '#e0b8b0', '#24402c'];
+  let k = 0;
+  for (let i = 0; i < 7; i++) for (const s of [-1, 1]) for (const z of [.3, .62]) {
+    k++; if ((k * 7) % 5 === 0 || (k * 3) % 7 === 0) continue;   // empty seats
+    const x = x0 + .36 + i * .4 + ((k * 13) % 5 - 2) * .015, zz = s * z;
+    add('folk', new THREE.BoxGeometry(.11, .2, .15).translate(x, yD + .34, zz), shirts[k % shirts.length]);
+    add('folk', new THREE.SphereGeometry(.055, 6, 5).translate(x + .01, yD + .5, zz), k % 4 ? '#2a1c14' : '#4a3426');
+  }
+  // ── lights: two rows of tube lights under the roof, which light the whole saloon
+  for (const s of [-.35, .35]) add('lamp', new THREE.BoxGeometry(x1 - x0 - .3, .025, .04).translate((x0 + x1) / 2, yR - .02, s), '#ffffff');
+  // red lanterns along the eaves, on the old-style boats
+  if (L.lanterns) for (const s of [-1, 1]) for (let i = 0; i < 7; i++) add('lantern', new THREE.SphereGeometry(.06, 8, 6).scale(1, 1.25, 1).translate(x0 + .2 + i * .45, yR - .12, s * (hw + .06)), '#ff3a24');
+  // ── black tyre fenders along the hull, an orange life ring on the cabin wall
+  for (const s of [-1, 1]) for (let i = 0; i < 5; i++) add('tyre', new THREE.TorusGeometry(.085, .035, 5, 10).translate(-1.6 + i * .72, .32, s * .97), '#0c0c0c');
+  for (const s of [-1, 1]) add('ring', new THREE.TorusGeometry(.1, .03, 5, 12).translate(.95, yD + .2, s * (hw + .03)), '#ff6a1a');
+  // ── the painted eye on each side of the bow: white, a black pupil, ringed in red
+  for (const s of [-1, 1]) {
+    const eye = (r, c, dz) => add('eye', new THREE.CircleGeometry(r, 12).rotateY(s < 0 ? Math.PI : 0).rotateY(s * -.42).translate(1.83, .5, s * (.6 + dz)), c);
+    eye(.1, '#b81e1e', 0); eye(.075, '#f2ede0', .004); eye(.035, '#0a0a0a', .008);
+  }
+  const M = {
+    wood: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .6, emissive: '#4a3018', emissiveIntensity: 1.5 }),   // lit warm by the saloon's tubes
+    roof: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .6, emissive: L.roofE }),
+    trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5, emissive: '#2a1410' }),
+    flag: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
+    folk: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, emissive: '#2a2018', emissiveIntensity: .6 }),
+    lamp: new THREE.MeshBasicMaterial({ vertexColors: true }),
+    lantern: new THREE.MeshBasicMaterial({ vertexColors: true }),
+    tyre: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9 }),
+    ring: new THREE.MeshStandardMaterial({ vertexColors: true, emissive: '#4a1a04' }),
+    eye: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
+  };
+  for (const [key, geos] of Object.entries(parts)) g.add(new THREE.Mesh(mergeGeometries(geos), M[key]));
+  // the LED strip along the fascia (on the modern liveries)
+  if (L.strip) {
+    const strip = [];
+    for (const s of [-1, 1]) strip.push(new THREE.BoxGeometry(x1 - x0 + .3, .018, .02).translate((x0 + x1) / 2, yR - .05, s * (hw + .115)));
+    g.add(new THREE.Mesh(mergeGeometries(strip), new THREE.MeshBasicMaterial({ color: new THREE.Color(L.strip).multiplyScalar(1.3) })));
+  }
+  // navigation lights: green to starboard, red to port, white on the mast
   const nav = new THREE.BufferGeometry();
-  nav.setAttribute('position', new THREE.Float32BufferAttribute([1.4, 0.7, 0.55, 1.4, 0.7, -0.55, -1.5, 1.3, 0], 3));
+  nav.setAttribute('position', new THREE.Float32BufferAttribute([1.2, yR + .08, hw + .1, 1.2, yR + .08, -hw - .1, .9, yR + .5, 0], 3));
   nav.setAttribute('color', new THREE.Float32BufferAttribute([0.2, 1, 0.4, 1, 0.15, 0.15, 1, 1, 1], 3));
-  g.add(new THREE.Points(nav, new THREE.PointsMaterial({ size: 0.35, vertexColors: true })));
-  const wake = new THREE.Mesh(new THREE.PlaneGeometry(9, 0.9), new THREE.MeshBasicMaterial({ map: radialTexture([[0, 'rgba(255,255,255,.5)'], [1, 'rgba(255,255,255,0)']]), transparent: true, opacity: 0.18, depthWrite: false }));
-  wake.rotation.x = -Math.PI / 2; wake.position.set(-5.5, 0.05, 0); g.add(wake);
+  g.add(new THREE.Points(nav, new THREE.PointsMaterial({ size: 0.22, vertexColors: true })));
+  // the cabin's light on the water round the boat
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), new THREE.MeshBasicMaterial({ map: radialTexture([[0, 'rgba(255,214,160,.5)'], [0.5, 'rgba(255,190,130,.16)'], [1, 'rgba(255,170,110,0)']]), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  pool.rotation.x = -Math.PI / 2; pool.position.set(-.2, .04, 0); g.add(pool);
   return g;
 }
 
@@ -695,9 +776,34 @@ export function createBay(renderer, { pixel = false } = {}) {
   scene.add(ships);
 
   // bumboats
-  const boats = [[-50, 80, 0.7], [30, 95, -0.55], [60, 72, 0.45], [-20, 108, 0.35]].map(([x, z, v]) => {   // across the open bay
-    const b = makeBoat(); b.scale.setScalar(0.75); b.position.set(x, 0, z); b.rotation.y = v > 0 ? 0 : Math.PI; b.userData.v = v; scene.add(b); return b;
+  // the river cruises: a loop round the bay (past the Merlion, the Esplanade, the lotus and MBS), and up and down
+  // the Singapore River to Boat Quay, each side keeping to its own side of the river
+  const V3 = ([x, z]) => new THREE.Vector3(x, 0, z);
+  const BAY_LOOP = new THREE.CatmullRomCurve3([[-40,62],[0,58],[40,60],[72,72],[74,98],[50,112],[20,117],[-15,120],[-38,132],[-48,112],[-56,88],[-48,68]].map(V3), true, 'centripetal');
+  // the river as one loop: upstream on one side, a wide turn at Boat Quay, back down the other side, and round
+  // again out in the bay
+  const RIVER_PTS = [[-38,128],[-34,150],[-22,166],[-6,173],[8,177],[20,183],[29,194],[30,207],[25,221],[17,233],[8,242],[-3,251]];
+  const side = (pts, k) => pts.map(([x, z], i) => {
+    const [ax, az] = pts[Math.max(i - 1, 0)], [bx, bz] = pts[Math.min(i + 1, pts.length - 1)], L = Math.hypot(bx - ax, bz - az);
+    return [x - (bz - az) / L * k, z + (bx - ax) / L * k];
   });
+  const RIVER = new THREE.CatmullRomCurve3([...side(RIVER_PTS, -1.1), ...side([...RIVER_PTS].reverse(), -1.1)].map(V3), true, 'centripetal');
+  BAY_LOOP.arcLengthDivisions = RIVER.arcLengthDivisions = 600;
+  const bayLen = BAY_LOOP.getLength(), riverLen = RIVER.getLength();
+  const liv = ['classic', 'taxi', 'classic', 'green', 'cream', 'classic', 'taxi', 'green', 'classic'];
+  const boats = [];
+  for (let i = 0; i < 8; i++) boats.push({ curve: BAY_LOOP, len: bayLen, u: i / 8 + 0.03 * Math.sin(i * 7), v: 0.5 + 0.12 * Math.sin(i * 3.1), dir: 1, lane: 0 });
+  for (let i = 0; i < 4; i++) boats.push({ curve: RIVER, len: riverLen, u: (i + 0.3) / 4, v: 0.42 + 0.06 * i, dir: 1, lane: 0 });
+  const _p = new THREE.Vector3(), _t = new THREE.Vector3();
+  boats.forEach((o, i) => { o.mesh = makeBoat(liv[i % liv.length]); o.mesh.name = 'bumboat'; o.mesh.scale.setScalar(0.75); o.phase = i * 1.7; scene.add(o.mesh); });
+  const sailBoats = (t, dt) => {
+    for (const o of boats) {
+      o.u = (o.u + o.v * dt / o.len) % 1;
+      o.curve.getPointAt(o.u, _p); o.curve.getTangentAt(o.u, _t);
+      o.mesh.position.set(_p.x, Math.sin(t * 1.4 + o.phase) * 0.05, _p.z);
+      o.mesh.rotation.set(Math.sin(t * 1.1 + o.phase) * 0.02, Math.atan2(-_t.z, _t.x), Math.sin(t * 0.9 + o.phase) * 0.015);
+    }
+  };
 
   // land, embankments, promenades, traffic, mist, and the promenade you're standing on
   createShore(scene);
@@ -707,6 +813,7 @@ export function createBay(renderer, { pixel = false } = {}) {
   let laserLevel = 0;
   return {
     scene, water, foreground: fg, refreshEnvironment, releaseEnvironment, captureCity, traffic, moon,
+    boats: boats.map(o => o.mesh),
     setLasers(v) { laserLevel = v; },
     update(t, dt, camera) {
       updateLocalLights(camera,dt);
@@ -721,7 +828,7 @@ export function createBay(renderer, { pixel = false } = {}) {
       mbs.userData.av.material.opacity = blink;
       ships.material.opacity = 0.75 + 0.1 * Math.sin(t * 1.3);
       fg.update(t);
-      boats.forEach(b => { b.position.x += b.userData.v * dt; if (b.position.x > 84) b.position.x = -54; if (b.position.x < -54) b.position.x = 84; b.position.y = Math.sin(t * 1.4 + b.position.z) * 0.06; });
+      sailBoats(t, dt);
     },
   };
 }

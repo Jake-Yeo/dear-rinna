@@ -14,6 +14,32 @@ for(let i=0;i<MAP.lamps.length;i+=2){
   promenadeLamps.push([x,z]);
 }
 
+// Raffles Place: the long park at the heart of the CBD, between the towers. In night photos its granite walks
+// run the length of both sides under rows of rain trees, lit by tall park lamps every 20 m or so.
+// (Its outline is the map's; the map has no trees or lamps mapped in it.)
+const RP = landscape.parks.find(([, r]) => r && inRing(r, 71, 176))?.[1];
+export const rafflesPlace = { trees: [], lamps: [] };
+if (RP) {
+  // the two long sides, north and south, each from the bay end to the far end
+  const N = [[96.55, 160.19], [49.91, 175.6]], S = [[98.53, 165.8], [56.54, 181.24]];
+  const side = ([a, b], treeIn, lampIn) => {
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;
+    // inward: whichever normal points into the park
+    const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, sgn = inRing(RP, mx - uz * 2, mz + ux * 2) ? 1 : -1;
+    const nx = -uz * sgn, nz = ux * sgn;
+    for (let d = 2.2; d < L - 2; d += 3.3) {
+      const x = a[0] + ux * d + nx * treeIn, z = a[1] + uz * d + nz * treeIn;
+      if (inRing(RP, x, z)) rafflesPlace.trees.push([x, z]);
+    }
+    for (let d = 4; d < L - 2; d += 4.2) {
+      const x = a[0] + ux * d + nx * lampIn, z = a[1] + uz * d + nz * lampIn;
+      if (inRing(RP, x, z)) { rafflesPlace.lamps.push([x, z]); promenadeLamps.push([x, z]); }
+    }
+  };
+  side(N, 1.5, 0.55);
+  side(S, 1.5, 0.55);
+}
+
 const block = 12;
 const nearby = new Map();
 function key(x, z) {

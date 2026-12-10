@@ -4,6 +4,7 @@
 // is coming towards you or a tail light if it's going away. Singapore drives on the left.
 // Road and bridge lines: OpenStreetMap contributors (ODbL), prepared by scripts/osm.py.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { nearTraffic } from './vehicles.js';
 import { crossingPaint, roadSurface } from './streets.js';
 import { cityMaps } from './ground.js';
@@ -152,24 +153,9 @@ function makeBridges() {
         piers.push([P[i].x, P[i].z, P[i].y - T, Math.max(0.3, width * 0.35), Math.atan2(side[i].x, side[i].z)]);
       }
     }
-    // the Helix: two steel spirals wound round each other along the walkway, with a light on every turn
-    if (kind === 2) {
-      const curve = new THREE.CatmullRomCurve3(P), N = Math.ceil(curve.getLength() * 6);
-      const r = 0.85, step = 1 / N;
-      for (let j = 0; j < 2; j++) {
-        for (let i = 0; i < N; i++) {
-          const q = [];
-          for (const t of [i * step, (i + 1) * step]) {
-            const p = curve.getPointAt(Math.min(1, t)), tg = curve.getTangentAt(Math.min(1, t));
-            const sx = new THREE.Vector3(tg.z, 0, -tg.x).normalize();
-            const a = t * curve.getLength() * 1.4 + j * Math.PI;
-            const rr = r * (j ? 0.82 : 1);
-            q.push(p.x + sx.x * Math.cos(a) * rr, p.y + 0.55 + Math.sin(a) * rr, p.z + sx.z * Math.cos(a) * rr);
-          }
-          helix.push(...q);
-        }
-      }
-    }
+    // the Helix: two steel tubes wound round each other along the walkway (the outer, major helix and the
+    // inner, minor one, half a turn apart), tied together by struts, lit along their length at night
+    if (kind === 2) helix.push(new THREE.CatmullRomCurve3(P));
   }
   const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); dg.setIndex(idx); dg.computeVertexNormals();
   g.add(new THREE.Mesh(dg, new THREE.MeshStandardMaterial({ color: '#3a3c40', roughness: 0.8, metalness: 0.1, emissive: '#3b2a1a', emissiveIntensity: 0.35, side: THREE.DoubleSide })));
@@ -183,11 +169,36 @@ function makeBridges() {
   const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rails, 3));
   g.add(new THREE.Points(rg, new THREE.PointsMaterial({ color: '#ffd9a0', size: 0.14 })));
   if (helix.length) {
-    const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(helix, 3));
-    g.add(new THREE.LineSegments(hg, new THREE.LineBasicMaterial({ color: '#c9d6e6' })));
-    const dots = []; for (let i = 0; i < helix.length; i += 3 * 14) dots.push(helix[i], helix[i + 1], helix[i + 2]);
-    const hd = new THREE.BufferGeometry(); hd.setAttribute('position', new THREE.Float32BufferAttribute(dots, 3));
-    g.add(new THREE.Points(hd, new THREE.PointsMaterial({ color: '#9fd0ff', size: 0.16 })));
+    const tubes = [], struts = [], leds = [], ledsWarm = [];
+    const at = (curve, L, sd, j) => {
+      const t = Math.min(1, Math.max(0, sd / L)), p = curve.getPointAt(t), tg = curve.getTangentAt(t);
+      const sx = new THREE.Vector3(tg.z, 0, -tg.x).normalize();
+      const a = sd * 4.2 + j * Math.PI, rr = j ? 0.68 : 0.9;   // a turn every 1.5 units (about 8 m)
+      return new THREE.Vector3(p.x + sx.x * Math.cos(a) * rr, p.y + 0.6 + Math.sin(a) * rr, p.z + sx.z * Math.cos(a) * rr);
+    };
+    for (const curve of helix) {
+      const L = curve.getLength(); if (L < 1) continue;
+      for (let j = 0; j < 2; j++) {
+        const pts = []; for (let sd = 0; sd <= L; sd += 0.09) pts.push(at(curve, L, sd, j));
+        if (pts.length < 2) continue;
+        tubes.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 2, j ? 0.032 : 0.045, 5, false));
+        for (let sd = 0; sd <= L; sd += 0.19) { const q = at(curve, L, sd, j); (j ? ledsWarm : leds).push(q.x, q.y, q.z); }
+      }
+      // struts: short rods from the major helix in to the minor one where they pass each other (at the same angle
+      // round the walkway, so they never cross it)
+      for (let sd = 1; sd < L - 0.2; sd += 0.375) {
+        const a = at(curve, L, sd, 0), b = at(curve, L, sd - Math.PI / 4.2, 1), d = b.clone().sub(a), len = d.length();
+        const c = new THREE.CylinderGeometry(0.012, 0.012, len, 3); c.translate(0, len / 2, 0);
+        c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); c.translate(a.x, a.y, a.z);
+        struts.push(c);
+      }
+    }
+    // steel lit by its own LEDs: in night photos the tubes glow a soft blue-white along the whole span
+    const steel = new THREE.MeshStandardMaterial({ color: '#b9c6d6', metalness: 0.55, roughness: 0.35, emissive: '#6d8db8', emissiveIntensity: 0.85 });
+    if (tubes.length) g.add(new THREE.Mesh(mergeGeometries(tubes), steel));
+    if (struts.length) g.add(new THREE.Mesh(mergeGeometries(struts), steel));
+    const pts = (a, color, size) => { const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); return new THREE.Points(hg, new THREE.PointsMaterial({ color, size, transparent: true, opacity: 0.9, depthWrite: false })); };
+    g.add(pts(leds, '#d8eeff', 0.12), pts(ledsWarm, '#ffd6e8', 0.1));
   }
   return g;
 }
