@@ -474,6 +474,33 @@ function makeDurians() {
   [[0, 0, 12, 7.8, 9], [21, -6, 10, 7, 8]].forEach(([dx, dz, rx, ry, rz]) => {
     const { geo, P } = shell(rx, ry, rz);
     const m = new THREE.Mesh(geo, mat); m.position.set(dx, 0.5, dz); g.add(m);
+    // the sunshades themselves: thousands of triangular aluminium fins standing out from the lattice, which is
+    // what gives the domes their spiky durian shape and texture from any distance. Rings offset half a step,
+    // fewer towards the crown, each fin leaning down over the glass.
+    {
+      const list = [], up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), tilt = new THREE.Quaternion(), M = new THREE.Matrix4();
+      const rings = 34;
+      for (let k = 0; k < rings; k++) {
+        const v = ((k + 0.5) / rings) * Math.PI / 2 * 0.96;
+        const circ = 2 * Math.PI * Math.pow(Math.cos(v), 0.78) * (rx + rz) / 2;
+        const n = Math.max(6, Math.round(circ / 0.5));
+        for (let i = 0; i < n; i++) {
+          const u = ((i + (k % 2) * 0.5) / n) * Math.PI * 2;
+          const p = P(u, v), du = P(u + 0.01, v).sub(p), dv = P(u, v + 0.01).sub(p);
+          const nrm = du.clone().cross(dv).normalize(); if (nrm.dot(p) < 0) nrm.negate();
+          q.setFromUnitVectors(up, nrm);
+          tilt.setFromAxisAngle(du.normalize(), -0.4);
+          q.premultiply(tilt);
+          const sz = 0.3 + Math.cos(v) * 0.08;
+          M.compose(p.multiplyScalar(0.995).add(new THREE.Vector3(dx, 0.5, dz)), q, new THREE.Vector3(sz * 1.2, sz * 0.7, sz * 1.2));
+          list.push(M.clone());
+        }
+      }
+      const im = new THREE.InstancedMesh(shadeGeo, shadeMat, list.length);
+      list.forEach((mm, i) => im.setMatrixAt(i, mm));
+      im.computeBoundingSphere();
+      g.add(im);
+    }
     // the white steel truss ring the shell stands on, with V struts down to the foyer
     const ringMat = new THREE.MeshStandardMaterial({ color: '#e8e6e0', roughness: 0.5, metalness: 0.3, emissive: '#7a6a58', emissiveIntensity: 0.6 });
     const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.012, 6, 96), ringMat); ring.rotation.x = Math.PI / 2; ring.scale.set(rx * 1.01, rz * 1.01, 8); ring.position.set(dx, 1.2, dz); g.add(ring);

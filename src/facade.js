@@ -116,8 +116,11 @@ export function facadeMaterial({ cell = [0.62, 0.8], lit = 0.45, warm = 0.4, kin
         vec3 Vv = normalize(cameraPosition - vWPos);
         float fres = pow(1.0 - clamp(dot(wn, Vv), 0.0, 1.0), 4.0);
         float warmRoom = step(fh(rid * 1.7 + s), ${city ? 'clamp(uWarm + (fh(vec2(vSeed, 12.0)) - 0.5) * 0.9, 0.0, 1.0)' : 'uWarm'});
-        vec3 c = mix(vec3(0.6, 0.72, 0.9), vec3(1.0, 0.72, 0.4), warmRoom);
-        c *= 0.5 + 0.5 * fh(id * 3.1 + s);
+        // cool rooms aren't all one white: daylight fluorescent, neutral LED, the green-tinged tube, blue-white panels
+        float lk = fh(rid * 2.9 + s + 5.0);
+        vec3 coolC = lk < 0.4 ? vec3(0.74, 0.86, 1.0) : lk < 0.7 ? vec3(1.0, 0.95, 0.84) : lk < 0.86 ? vec3(0.78, 1.0, 0.85) : vec3(0.68, 0.8, 1.0);
+        vec3 c = mix(coolC, vec3(1.0, 0.74, 0.42), warmRoom) * 1.3;
+        c *= 0.55 + 0.5 * fh(id * 3.1 + s);
         vec3 cRoom = c;
         // a lit room: brightest at the ceiling lights, desks and furniture dark along the bottom
         c *= (0.72 + 0.4 * f.y) * mix(0.5, 1.0, step(0.3, f.y + 0.12 * fh(id * 4.1 + s)));

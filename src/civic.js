@@ -31,7 +31,7 @@ function portico(a, b, t0, t1, { n, podium, colH, r, depth, entab, attic = 0, pe
   }
   // the loggia behind the columns: a recessed, darker wall (its windows glow faintly)
   box(span + 0.3, colH, 0.05, tm, 0.03, Y0 + podium + colH / 2, shade);
-  { const g = shade[shade.length - 1], uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setX(k, uv.getX(k) * n); }   // one window bay per column
+  { const g = shade[shade.length - 1], uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setX(k, uv.getX(k) * n + 0.5); }   // one window bay between each pair of columns
   // the columns: base, fluted shaft (12 flutes read as soft vertical lines in the floodlight), Corinthian capital
   for (let i = 0; i < n; i++) {
     const t = t0 + (t1 - t0) * (i + 0.5) / n, p = at(t, depth - r * 1.6), yb = Y0 + podium;
@@ -80,10 +80,11 @@ export function isCivic(kind, ring) {
 let SHEETS = null;
 function facadeSheets() {
   if (SHEETS) return SHEETS;
-  const W = 512, H = 512, bw = W / 4;
+  const W = 512, H = 512, bw = W / 4, RES = 2;   // drawn at twice the size: crisp mouldings up close
   const stone = document.createElement('canvas'), glow = document.createElement('canvas');
-  stone.width = glow.width = W; stone.height = glow.height = H;
+  stone.width = glow.width = W * RES; stone.height = glow.height = H * RES;
   const s = stone.getContext('2d'), g = glow.getContext('2d');
+  s.scale(RES, RES); g.scale(RES, RES);
   let seed = 9; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   s.fillStyle = '#cdbfa2'; s.fillRect(0, 0, W, H);
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
@@ -106,6 +107,20 @@ function facadeSheets() {
       s.fillStyle = '#2b2118'; s.fillRect(x, y, w, h);
       if (hood) { s.fillStyle = '#e6dbc2'; s.fillRect(x - 9, y - 16, w + 18, 8); s.fillStyle = 'rgba(30,22,14,.5)'; s.fillRect(x - 9, y - 8, w + 18, 3); }
       s.fillStyle = '#d9ccb0'; s.fillRect(x - 6, y + h + 4, w + 12, 5);                      // sill
+      s.fillStyle = 'rgba(30,22,14,.45)'; s.fillRect(x - 6, y + h + 9, w + 12, 2);
+      if (hood) {
+        // a keystone over the opening and a console at each end of the hood
+        s.fillStyle = '#ece2cb'; s.beginPath(); s.moveTo(x + w / 2 - 6, y - 8); s.lineTo(x + w / 2 + 6, y - 8); s.lineTo(x + w / 2 + 4, y + 6); s.lineTo(x + w / 2 - 4, y + 6); s.fill();
+        s.fillStyle = '#d6c9ac'; s.fillRect(x - 9, y - 8, 5, 14); s.fillRect(x + w + 4, y - 8, 5, 14);
+        s.fillStyle = 'rgba(30,22,14,.4)'; s.fillRect(x - 5, y - 8, 1.5, 14); s.fillRect(x + w + 8, y - 8, 1.5, 14);
+      }
+      if (h > 100) {
+        // a stone balustrade under the tall windows of the main floor
+        s.fillStyle = '#d2c5a8'; s.fillRect(x - 4, y + h + 11, w + 8, 4); s.fillRect(x - 4, y + h + 31, w + 8, 4);
+        for (let b = 0; b < 6; b++) { const bxp = x + 2 + b * (w - 4) / 6; s.fillStyle = '#ddd1b5'; s.fillRect(bxp + 1, y + h + 15, 4, 16); s.fillStyle = 'rgba(40,30,18,.4)'; s.fillRect(bxp + 4, y + h + 15, 1.5, 16); }
+      }
+      // the glass: the room's warm glow, or (dark rooms) a faint reflection of the night sky
+      if (!(lit > 0)) { const rg = s.createLinearGradient(0, y, 0, y + h); rg.addColorStop(0, '#3a4254'); rg.addColorStop(1, '#1c1a1c'); s.fillStyle = rg; s.fillRect(x, y, w, h); }
       if (lit > 0) {
         const gr = g.createLinearGradient(0, y, 0, y + h);
         gr.addColorStop(0, `rgba(255,216,156,${lit})`); gr.addColorStop(1, `rgba(255,180,105,${lit * 0.65})`);
@@ -113,7 +128,7 @@ function facadeSheets() {
       }
       for (const t of [g, s]) { t.fillStyle = t === g ? '#000' : '#4a3a28'; t.fillRect(x + w / 2 - 1, y, 2, h); for (let r = 1; r < 4; r++) t.fillRect(x, y + (h * r) / 4 - 1, w, 2); }   // glazing bars
     };
-    const L = () => (rnd() < 0.72 ? 0.45 + 0.5 * rnd() : 0);
+    const L = () => (rnd() < 0.8 ? 0.6 + 0.4 * rnd() : 0);
     win(x0 + 40, 258, 48, 120, true, L());    // main floor
     win(x0 + 42, 142, 44, 84, true, L());     // upper floor
     win(x0 + 48, 66, 32, 34, false, L() * 0.8);   // attic
@@ -126,7 +141,7 @@ function facadeSheets() {
 
 // stone walls and a flat roof on every civic footprint, floodlit from projectors at the foot of each wall
 function stoneBuildings() {
-  const walls = { p: [], n: [], uv: [] }, roofs = [], lamps = [];
+  const walls = { p: [], n: [], uv: [] }, roofs = [], lamps = [], tops = [];
   const BAY = 0.85;   // a bay is about 4.4 m
   for (const [kind, , base, top, ext] of MAP.b) {
     const ring = []; for (let k = 0; k < ext.length; k += 2) ring.push([ext[k], ext[k + 1]]);
@@ -142,6 +157,7 @@ function stoneBuildings() {
       walls.p.push(ax, y0, az, bx, y1, bz, bx, y0, bz, ax, y0, az, ax, y1, az, bx, y1, bz);
       for (let q = 0; q < 6; q++) walls.n.push(nx, 0, nz);
       walls.uv.push(u0, 0, u1, 1, u1, 0, u0, 0, u0, 1, u1, 1);
+      tops.push([ax, az, bx, bz, y1, len, nx, nz]);
       run += len;
       if (len > 2.5 && lamps.length < 22) lamps.push([(ax + bx) / 2 + nx * 1.1, Y0 + 0.05, (az + bz) / 2 + nz * 1.1]);
     }
@@ -154,10 +170,58 @@ function stoneBuildings() {
   wg.setAttribute('uv', new THREE.Float32BufferAttribute(walls.uv, 2));
   const { map, light } = facadeSheets();
   const warm = [0.95, 0.82, 0.62];
-  const mat = floodlit(new THREE.MeshStandardMaterial({ map, emissive: '#ffffff', emissiveMap: light, emissiveIntensity: 0.8, roughness: 0.86, envMapIntensity: 0.3 }),
+  const mat = floodlit(new THREE.MeshStandardMaterial({ map, emissive: '#ffffff', emissiveMap: light, emissiveIntensity: 1.05, roughness: 0.86, envMapIntensity: 0.3 }),
     lamps.map(p => [...p, ...warm, 1.9]));
+  // The floodlighting as it really falls: a projector at the foot of every pilaster throws a tall pool of warm
+  // light up the wall, widening and fading as it rises, the pilasters and mouldings brightest, the cornice
+  // catching the last of it, and the stone between the pools left in soft shadow.
+  {
+    const fb = mat.onBeforeCompile, key = mat.customProgramCacheKey;
+    mat.onBeforeCompile = (sh, r) => {
+      fb(sh, r);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        {
+          float bx = fract(vMapUv.x * 4.0), v = vMapUv.y;
+          float dx = min(bx, 1.0 - bx);
+          float w = 0.07 + 0.3 * v;
+          float pool = exp(-dx * dx / (w * w)) * (1.35 - 0.95 * v) * smoothstep(0.0, 0.05, v);
+          float cornice = smoothstep(0.9, 0.95, v) * (1.0 - smoothstep(0.97, 1.0, v)) * 0.45;
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.8, 0.56) * (0.62 * pool + cornice + 0.06);
+        }`);
+    };
+    mat.customProgramCacheKey = () => key() + 'pools';
+  }
   const group = new THREE.Group();
   group.add(new THREE.Mesh(wg, mat));
+  // the roofline: a stone balustrade on every wall, balusters between a plinth and a coping, caught by the
+  // floodlights from below (a cut-out strip, crisp at any distance)
+  {
+    const bc = document.createElement('canvas'); bc.width = 256; bc.height = 64;
+    const b = bc.getContext('2d');
+    b.fillStyle = '#e2d6bb'; b.fillRect(0, 0, 256, 12); b.fillRect(0, 54, 256, 10);
+    b.fillStyle = 'rgba(30,22,14,.5)'; b.fillRect(0, 12, 256, 2);
+    for (let i = 0; i < 8; i++) {
+      const cx = 16 + i * 32;
+      if (i === 0) { b.fillStyle = '#e2d6bb'; b.fillRect(0, 12, 8, 42); b.fillRect(248, 12, 8, 42); continue; }   // a pedestal at each end
+      b.fillStyle = '#ddd0b3';
+      b.beginPath(); b.moveTo(cx - 4, 16); b.lineTo(cx + 4, 16); b.quadraticCurveTo(cx + 3, 26, cx + 8, 38); b.quadraticCurveTo(cx + 9, 46, cx + 5, 54); b.lineTo(cx - 5, 54); b.quadraticCurveTo(cx - 9, 46, cx - 8, 38); b.quadraticCurveTo(cx - 3, 26, cx - 4, 16); b.fill();
+      b.fillStyle = 'rgba(60,44,26,.35)'; b.fillRect(cx + 3, 30, 3, 20);
+    }
+    const tex = new THREE.CanvasTexture(bc); tex.wrapS = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const P = [], N = [], U = [], H = 0.24, SEG = 1.3;
+    for (const [ax, az, bx, bz, y, len, nx, nz] of tops) {
+      const o = 0.02, u1 = len / SEG;
+      const x0 = ax + nx * o, z0 = az + nz * o, x1 = bx + nx * o, z1 = bz + nz * o;
+      P.push(x0, y, z0, x1, y, z1, x1, y + H, z1, x0, y, z0, x1, y + H, z1, x0, y + H, z0);
+      for (let q = 0; q < 6; q++) N.push(nx, 0, nz);
+      U.push(0, 0, u1, 0, u1, 1, 0, 0, u1, 1, 0, 1);
+    }
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    bg.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    bg.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    group.add(new THREE.Mesh(bg, new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, transparent: false, side: THREE.DoubleSide, roughness: 0.85, emissive: '#8a6a44', emissiveMap: tex, emissiveIntensity: 0.55 })));
+  }
   group.add(new THREE.Mesh(mergeGeometries(roofs), new THREE.MeshStandardMaterial({ color: '#3b332d', roughness: 0.9, emissive: '#0d0b09' })));
   return { group, lamps };
 }
@@ -309,7 +373,7 @@ export function civicDistrict() {
   const stoneLamps = [...ch.lamps, ...sc.lamps];
   // floodlights: warm white, strong near the foot of the facade and falling off up it
   const warm = [1.0, 0.86, 0.66];
-  const L = stoneLamps.map(p => [...p, warm[0] * 0.8, warm[1] * 0.8, warm[2] * 0.8, 1.7]);
+  const L = stoneLamps.map(p => [...p, warm[0], warm[1] * 0.98, warm[2] * 0.95, 2.1]);
   // the lamp list must stay short for the shader: keep every other one beyond 8
   const lampsUsed = L.filter((_, i) => L.length <= 10 || i % 2 === 0).slice(0, 10);
   const stoneMat = floodlit(new THREE.MeshStandardMaterial({ color: '#e9e1cf', roughness: 0.82, emissive: '#211c14', envMapIntensity: 0.4 }), lampsUsed);
@@ -331,8 +395,9 @@ export function civicDistrict() {
   win(36, 150, 56, 100, 0.95);  // tall doorway
   const bayMap = new THREE.CanvasTexture(bay), glowMap = new THREE.CanvasTexture(glow);
   for (const t of [bayMap, glowMap]) { t.wrapS = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; }
-  const loggia = new THREE.MeshStandardMaterial({ map: bayMap, roughness: 0.9, emissive: '#ffffff', emissiveMap: glowMap, emissiveIntensity: 0.55, color: '#9a8e7a' });
-  root.add(new THREE.Mesh(mergeGeometries([...ch.shade, ...sc.shade]), loggia));
+  const loggia = new THREE.MeshStandardMaterial({ map: bayMap, roughness: 0.9, emissive: '#ffffff', emissiveMap: glowMap, emissiveIntensity: 0.95, color: '#c2b39a' });
+  // the loggia is lit too, more softly, by the same projectors shining in between the columns
+  root.add(new THREE.Mesh(mergeGeometries([...ch.shade, ...sc.shade]), floodlit(loggia, lampsUsed.map(l => [l[0], l[1], l[2], l[3] * 0.7, l[4] * 0.66, l[5] * 0.6, l[6]]))));
 
   // the Supreme Court dome: a drum ringed with columns, the copper dome gone green, a small lantern on top
   const c = new THREE.Vector2(-38.45, 223.1), drumR = 1.62, drumY = Y0 + 4.0, drumH = 1.01;

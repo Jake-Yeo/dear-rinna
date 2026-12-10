@@ -73,7 +73,7 @@ function elevation(kind, occupancy, warmth) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 16;   // (clamped to what the GPU offers) crisp windows on faces seen at a slant
   textures.set(key, tex);
   return tex;
 }
@@ -91,6 +91,7 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
   const sands = kind === 'hotel' && !city;
   const photo = surfaceTexture(kind === 'hotel' ? 'hotel-elevations' : 'financial-elevations');
   photo.colorSpace = THREE.SRGBColorSpace;
+  photo.anisotropy = 16;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.elevations = {value:photo};
     sh.uniforms.suites = { value: texture };
@@ -202,8 +203,16 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
       float occupancy=smoothstep(.008,.48,photoLum);
       float facing=mix(.38,1.,smoothstep(.14,.85,abs(dot(n.xz,normalize(vec2(.6+vTint,-.87+vTint*.48))))));
       float locality=1.-.69*smoothstep(330.,1350.,length(vGlassWorld.xz));
-      vec3 fixtures=mix(vec3(.82,.89,1.),chroma,.74);
-      interior=fixtures*(.018+.92*occupancy)*(.38+1.25*sqrt(suite))*sharedLight*glassArea*facing*locality;
+      // Each tenant's own lamps, as in night photos of Singapore's towers: mostly cool-white and neutral office
+      // lighting, warm downlit floors, the odd green-tinged fluorescent floor, blue-white LED and amber lobby glow.
+      float groupW=3.+floor(fract(vTint*17.3+faceFamily*.3)*4.);
+      vec2 suiteId=vec2(floor(bays.x/groupW),floor(bays.y))+vec2(vTint*91.,faceFamily*17.);
+      float lk=fract(sin(dot(suiteId,vec2(12.9898,78.233)))*43758.5453);
+      vec3 lamp=lk<.32?vec3(.76,.9,1.):lk<.54?vec3(1.,.95,.84):lk<.75?vec3(1.,.74,.44):lk<.87?vec3(.7,1.,.8):lk<.95?vec3(.62,.8,1.):vec3(1.,.6,.3);
+      float lampK=.82+.4*fract(lk*57.31);
+      vec3 fixtures=mix(lamp,lamp*chroma,.18)*lampK*1.12;
+      fixtures=mix(fixtures,vec3(.95,.93,.9)*mix(vec3(.82,.89,1.),chroma,.74),distant*.5);   // far off the colours blend
+      interior=fixtures*(.03+1.38*occupancy)*(.42+1.3*sqrt(suite))*sharedLight*glassArea*facing*locality;
       interior+=vec3(.003,.006,.009)*(.45+facing)+facade*.029;
       ${sands ? `// the hotel's rooms: the lit ones from the photo, and behind every other pane the warm glow of a room
       // with its curtains drawn (on the real towers almost no window is truly dark at night)
