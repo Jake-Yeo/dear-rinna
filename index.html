@@ -29,6 +29,21 @@
     addEventListener('unhandledrejection', function (e) { show(e.reason && (e.reason.message || e.reason)); });
     setTimeout(function () { show('still not ready after 20 seconds'); }, 20000);
   })();
+  // The loading bar (the "Loading…" button fills as the page gets ready). While the page's code is still
+  // downloading it creeps on its own towards a third; from then on the code reports how far it really is.
+  (function () {
+    var shown = 0, target = 0, t0 = Date.now(), creeping = true;
+    window.__progress = function (p) { creeping = false; target = Math.max(target, Math.min(1, p)); };
+    function tick() {
+      if (creeping) target = Math.max(target, 0.32 * (1 - Math.exp(-(Date.now() - t0) / 2500)));
+      shown += (target - shown) * 0.18;
+      var b = document.getElementById('openBtn');
+      if (b) { b.style.setProperty('--p', (shown * 100).toFixed(1) + '%'); if (b.disabled) b.textContent = 'Loading\u2026 ' + Math.round(shown * 100) + '%'; }
+      if (b && !b.disabled) { b.style.setProperty('--p', '100%'); return; }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  })();
 </script>
 
 <!-- opening screen -->

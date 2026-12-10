@@ -16,7 +16,7 @@ import { createGallery } from './gallery.js';
 import { createKueh, RAINBOW } from './kueh.js';
 import { createAudio } from './audio.js';
 import { merlionLoaded } from './merlion.js';
-import { surfacesLoaded } from './surfaces.js';
+import { surfacesLoaded, surfaceCount } from './surfaces.js';
 
 const $ = id => document.getElementById(id);
 const clean = s => String(s ?? '').replace(/^\s*✏️\s*/u, '');
@@ -31,7 +31,10 @@ THREE.BufferAttribute.prototype.onUploadCallback = function () { this.__onGpu = 
 // a reload always starts from the opening, not wherever the browser last left the page
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 if (!QS.get('ch')) scrollTo(0, 0);
-const PIXEL = QS.has('pixel');   // smooth, semi-realistic by default; ?pixel=1 brings back the pixel-art look
+const PIXEL = QS.has('pixel');
+// ?pixels (or ?pixels=4): the full-quality scene, then drawn in big square pixels at the very end, just to compare
+// the look. Nothing else changes. The number is the size of a pixel in screen points (default 3).
+const PIXELATE = QS.has('pixels') ? Math.max(2, Math.min(12, Number(QS.get('pixels')) || 3)) : 0;   // smooth, semi-realistic by default; ?pixel=1 brings back the pixel-art look
 let CAM = QS.get('cam') ? QS.get('cam').split(',').map(Number) : null;   // testing: ?cam=x,y,z,lookX,lookY,lookZ
 window.__cam = a => { CAM = a; };
 document.documentElement.classList.toggle('pixel', PIXEL);
@@ -96,7 +99,9 @@ renderer.shadowMap.autoUpdate = false;
 renderer.toneMappingExposure = 0.95;
 
 const camera = new THREE.PerspectiveCamera(52, initialSize.w / initialSize.h, 0.5, 3000);
+window.__progress?.(0.36);   // the code is here: building the bay
 const bay = createBay(renderer, { pixel: PIXEL });
+window.__progress?.(0.5);
 const scene = bay.scene;
 // Smooth mode: every point of light is a soft round glow, not a square
 if (!PIXEL) {
@@ -202,13 +207,20 @@ function warmUp() {
   if (warmed) return warmed;
   warmed = (async () => {
     const photos = loadPhotoManifest();
+    let merlionIn = false; merlionLoaded.finally(() => { merlionIn = true; });
+    const bar = setInterval(() => { const [a, n] = surfaceCount(); window.__progress?.(0.5 + 0.28 * (a + (merlionIn ? 1 : 0)) / (n + 1)); }, 100);
     await Promise.race([Promise.all([loadsSettled(), merlionLoaded.catch(() => {}), photos]), new Promise(r => setTimeout(r, 15000))]);
+    clearInterval(bar); window.__progress?.(0.8);
     await nextFrame();
     window.__soften?.(scene);
     settle();
+    window.__progress?.(0.85);
+    audio.prepare();   // the sound engine, built now (silent) so "Open" only has to switch it on
     await nextFrame();
     uploadTextures(scene);
+    window.__progress?.(0.9);
     await compileAll(scene, camera);
+    window.__progress?.(0.96);
     await nextFrame();
     // the kueh has its own little renderer: build it now, in a quiet moment, not halfway through the memories,
     // and draw it once so its meshes and textures are already on the GPU
@@ -258,9 +270,9 @@ PALETTE.forEach(c => c.convertLinearToSRGB());
 // film finish (teal/amber split tone and vignette) or, in pixel mode, palette + ordered dither
 const grade = new ShaderPass({
   defines: { PALN: PALETTE.length },
-  uniforms: { tDiffuse: { value: null }, aspect: { value: 1 }, pixelMode: { value: PIXEL ? 1 : 0 }, pal: { value: PALETTE } },
+  uniforms: { tDiffuse: { value: null }, aspect: { value: 1 }, pixelMode: { value: PIXEL ? 1 : 0 }, pal: { value: PALETTE }, block: { value: 0 }, res: { value: new THREE.Vector2(1, 1) } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float aspect; uniform float pixelMode; uniform vec3 pal[PALN]; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float aspect; uniform float pixelMode; uniform vec3 pal[PALN]; uniform float block; uniform vec2 res; varying vec2 vUv;
     float bayer2(vec2 a){ a = floor(a); return fract(a.x / 2. + a.y * a.y * .75); }
     float bayer4(vec2 a){ return bayer2(.5 * a) * .25 + bayer2(a); }
     vec3 nearest(vec3 c){
@@ -269,7 +281,17 @@ const grade = new ShaderPass({
       return best;
     }
     void main(){
-      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec3 c;
+      if (block > 0.) {
+        // one colour per big pixel: the average of four points inside it, so it holds steady as the camera moves
+        vec2 cellP = floor(gl_FragCoord.xy / block) * block;
+        vec2 q = vec2(block * .25);
+        c = (texture2D(tDiffuse, (cellP + vec2(q.x, q.y)) / res).rgb + texture2D(tDiffuse, (cellP + vec2(3. * q.x, q.y)) / res).rgb
+           + texture2D(tDiffuse, (cellP + vec2(q.x, 3. * q.y)) / res).rgb + texture2D(tDiffuse, (cellP + vec2(3. * q.x, 3. * q.y)) / res).rgb) * .25;
+        // a little ordered dither and a gentle step in tone, as on a pixel-art screen (colours themselves unchanged)
+        c += (bayer4(floor(gl_FragCoord.xy / block)) - .5) / 48.;
+        c = floor(c * 48. + .5) / 48.;
+      } else c = texture2D(tDiffuse, vUv).rgb;
       float l = dot(c, vec3(0.299,0.587,0.114));
       c = mix(c, c*vec3(0.90,1.0,1.10), smoothstep(0.3,0.0,l)*0.6);
       c = mix(c, c*vec3(1.06,1.0,0.90), smoothstep(0.35,0.9,l)*0.45);
@@ -834,6 +856,7 @@ function frame() {
   field.update(t, camera, renderer);
 
   grade.uniforms.aspect.value = camera.aspect;
+  if (PIXELATE) { renderer.getDrawingBufferSize(grade.uniforms.res.value); grade.uniforms.block.value = Math.round(PIXELATE * renderer.getPixelRatio()); }
   if (gallery && gallery.visible) gallery.update(t, camera, memFocus);
   composer.render();
   if (gallery) gallery.render(camera);

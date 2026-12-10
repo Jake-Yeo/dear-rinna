@@ -3,11 +3,14 @@ import * as THREE from 'three';
 // Packed linear data from Poly Haven surface scans. Ground RGB = asphalt, granite paving,
 // turf luminance. Asphalt RG = tangent normal XY, B = roughness. The tiles are 1.8–3 m wide.
 const cache = new Map(), pending = [];
+let arrived = 0;
+// how many of the scans asked for so far have arrived, for the loading bar
+export const surfaceCount = () => [arrived, pending.length];
 // settles once every surface scan asked for so far has arrived (or failed)
 export const surfacesLoaded = () => Promise.all(pending);
 export function surfaceTexture(name) {
   if (!cache.has(name)) {
-    let done; pending.push(new Promise(r => { done = r; }));
+    let done; pending.push(new Promise(r => { done = () => { arrived++; r(); }; }));
     const tex = new THREE.TextureLoader().load('models/surfaces/' + name + '.webp', done, undefined, done);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.anisotropy = 8;

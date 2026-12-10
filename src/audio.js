@@ -95,7 +95,7 @@ export function createAudio() {
     const now = ctx.currentTime;
     // Keep the notes spaced when a slow frame misses the next onset.
     songStart = Math.max(songStart, now - MOON_NOTES[noteIndex][0]);
-    while (songStart + MOON_NOTES[noteIndex][0] < now + 0.6) {
+    while (songStart + MOON_NOTES[noteIndex][0] < now + 1.2) {
       const [offset, pitch, velocity] = MOON_NOTES[noteIndex];
       tine(songStart + offset, pitch, velocity / 90);
       noteIndex++;
@@ -165,13 +165,23 @@ export function createAudio() {
 
   return {
     // call from the Open tap: browsers only allow sound to start from a tap
+    // Build the whole sound engine ahead of time (while the page loads), paused and silent, so the tap on
+    // "Open" only has to switch it on: the music starts at once instead of after a stall.
+    prepare() {
+      if (ctx || started) return;
+      try { build(); } catch (e) { ctx = null; }
+    },
     start() {
       if (started) return;
       started = true;
       try { muted = localStorage.getItem('rinna-muted') === '1'; } catch {}
-      build();
+      if (!ctx || ctx.state === 'closed') build();
       ctx.resume?.();
-      songStart = ctx.currentTime + 1.2;
+      // iPhones only unlock sound for a context that plays something inside the tap itself
+      try { const b = ctx.createBuffer(1, 1, ctx.sampleRate), src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination); src.start(0); } catch (e) {}
+      // the notes are queued from a timer as well as from each frame, so a slow frame never leaves a gap
+      setInterval(() => { if (ctx && ctx.state === 'running') schedule(); }, 250);
+      songStart = ctx.currentTime + 0.5;
       set(master.gain, muted ? 0 : 0.9, 1.2);
       nextHorn = ctx.currentTime + 25 + Math.random() * 30;
     },
