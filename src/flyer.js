@@ -60,9 +60,9 @@ export function singaporeFlyer(scale) {
     vertexShader: 'varying float vR; void main(){ vR = length(position.xy); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `uniform float uTime, uR; uniform vec3 uCol; varying float vR;
       void main(){
-        float front = fract(uTime / 7.) * 1.3 - .15, r = vR / uR;
+        float front = fract(uTime / 2.5) * 1.3 - .15, r = vR / uR;
         float pulse = exp(-pow((r - front) / .07, 2.));
-        gl_FragColor = vec4(mix(vec3(.71, .74, .91), uCol * 1.6, pulse), .32 + .5 * pulse);
+        gl_FragColor = vec4(mix(mix(vec3(.71, .74, .91), uCol, .6), uCol * 1.6, pulse), .4 + .5 * pulse);
       }`,
   });
   const rim = [],
@@ -229,7 +229,7 @@ export function singaporeFlyer(scale) {
     rotor.rotation.z = angle;
     // the colour show: the rim's light strips fade slowly from one soft colour to the next (white-lavender,
     // magenta, cyan, violet, ice blue), as described by photographers of the wheel at night
-    const q = (t / 7) % RIM.length, i0 = Math.floor(q), f = q - i0, ff = f * f * (3 - 2 * f);
+    const q = (t / 2.5) % RIM.length, i0 = Math.floor(q), f = q - i0, ff = f * f * (3 - 2 * f);
     _c.copy(RIM[i0]).lerp(RIM[(i0 + 1) % RIM.length], ff);
     blue.color.copy(_c).multiplyScalar(0.8);
     ledMat.color.copy(_c).multiplyScalar(1.25);

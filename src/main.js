@@ -9,7 +9,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { PixelArtPass } from './pixelart.js';
 import content from '../content.js';
 import { createBay } from './scene.js';
-import { createFireworks } from './fireworks.js';
+import { createFireworks, createShow } from './fireworks.js';
 import { sampleManifest } from './memories.js';
 import { createLanterns, createLanternField } from './lanterns.js';
 import { BAY } from './shore.js';
@@ -235,6 +235,33 @@ function warmUp() {
   return warmed;
 }
 const fw = createFireworks(scene);
+// the birthday show is staged in the sky of whatever view is on screen: about 110 units out (the bursts a fifth
+// of the frame across), above the horizon, fired from barges on the water below
+const showAt = (() => {
+  const f = new THREE.Vector3(), r = new THREE.Vector3(), out = new THREE.Vector3();
+  const frame = () => {
+    camera.getWorldDirection(f); f.y = 0;
+    if (f.lengthSq() < 1e-4) f.set(0, 0, 1);
+    f.normalize(); r.set(-f.z, 0, f.x);
+    const D = 110, half = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * D;
+    return { D, half };
+  };
+  return {
+    sky(nx, ny) {
+      const { D, half } = frame();
+      out.copy(camera.position).addScaledVector(f, D).addScaledVector(r, nx * half * camera.aspect * 0.8);
+      const pitch = Math.asin(THREE.MathUtils.clamp(camera.getWorldDirection(new THREE.Vector3()).y, -1, 1));
+      out.y = Math.max(24, camera.position.y + Math.tan(pitch) * D + (0.02 + ny * 0.5) * half);
+      return out.clone();
+    },
+    ground(nx) {
+      const { D, half } = frame();
+      const g = camera.position.clone().addScaledVector(f, D).addScaledVector(r, nx * half * camera.aspect * 0.8); g.y = 0.8;
+      return g;
+    },
+  };
+})();
+const show = createShow(fw, showAt.sky, showAt.ground);
 const lanterns = createLanterns(scene);
 const field = createLanternField(scene, BAY);
 const audio = createAudio();
@@ -454,6 +481,31 @@ finNext.addEventListener('click', () => {
   const s = restT % VIEW_S;
   if (s < VIEW_S - DIP_S) restT += VIEW_S - DIP_S - s;
 });
+// or pick one from the list of every view by name: dip to dark and cut straight to it
+const finScenes = $('finScenes'), finList = $('finList');
+let finPick = null;
+finScenes.addEventListener('click', e => {
+  e.stopPropagation();
+  if (!finViews) return;
+  if (!finList.childElementCount) {
+    finViews.forEach((v, i) => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = v.place; b.dataset.i = i;
+      b.addEventListener('click', ev => {
+        ev.stopPropagation(); finList.hidden = true; finScenes.setAttribute('aria-expanded', 'false');
+        if (i === viewIdx) return;
+        jumpTo = i;
+        const s = restT % VIEW_S;
+        if (s < VIEW_S - DIP_S) restT += VIEW_S - DIP_S - s;
+      });
+      finList.append(b);
+    });
+  }
+  finList.hidden = !finList.hidden;
+  finScenes.setAttribute('aria-expanded', String(!finList.hidden));
+  finPick();
+});
+finPick = () => { for (const b of finList.children) b.classList.toggle('cur', Number(b.dataset.i) === viewIdx); };
+addEventListener('click', e => { if (!finList.hidden && !e.target.closest('#finList')) { finList.hidden = true; finScenes.setAttribute('aria-expanded', 'false'); } });
 
 // ---------- taps on the bay (the story layer sits on top, so we raycast from its clicks) ----------
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -740,36 +792,38 @@ function buildRoutes() {
   const view = (a, b, la, lb, place = '', fov = null) => ({ a: V(...a), b: V(...b), la: V(...la), lb: V(...lb), place, fov });
   finViews = [
     { a: restPos.clone(), b: restPos.clone().add(V(0.4, 0.3, -1.2)), la: restLook.clone(), lb: restLook.clone().add(V(0, 1.2, 0)), place: 'Merlion Park' },
-    view([31, 44.6, -9.5], [30, 44.8, -9.2], [-30, 40, -3], [-30, 40.3, -2.6], 'The Infinity Pool'),      // along the SkyPark pool, the city beyond its edge
+    view([31, 44.6, -9.5], [30, 44.8, -9.2], [-30, 40, -3], [-30, 40.3, -2.6], 'Infinity Pool'),      // along the SkyPark pool, the city beyond its edge
     view([-1.3, 6.3, -103], [-2.1, 7.4, -102.6], [5.7, 12, -64], [3.7, 14.5, -64], 'Supertree Grove'),   // up through the Supertrees to the SkyPark
-    view([-10, 8.5, -106], [-9, 8.6, -105.4], [8, 8, -75], [8.5, 8.3, -74], 'The OCBC Skyway'),            // the walkway curving between the trees to MBS
+    view([-10, 8.5, -106], [-9, 8.6, -105.4], [8, 8, -75], [8.5, 8.3, -74], 'OCBC Skyway'),            // the walkway curving between the trees to MBS
     view([-16, 1.2, -58], [-15.6, 1.3, -59], [-45, 4.5, -76], [-45, 4.8, -77], 'Gardens by the Bay'),     // across the water: three Supertrees, the Flower Dome, the Cloud Forest
-    view([-92, 3, -165], [-90.5, 3.3, -163], [-5, 18, -12], [-4, 18.5, -12], 'Marina Bay Sands and the Domes'),   // across the water: the Cloud Forest and Flower Dome before MBS
-    view([-52.5, 5, 60], [-50.5, 6, 57], [0, 22, -12], [2, 24, -12], 'ArtScience Museum'),               // the lotus and MBS
-    view([-174.4, 14, -11.7], [-172, 15, -9], [-10, 30, -14], [-8, 32, -14], 'The Singapore Flyer'),     // MBS framed in the Flyer
-    view([-102.7, 14, 162], [-100, 15, 158], [0, 24, -12], [2, 26, -12], 'Marina Bay from the Esplanade'),   // over the durians
+    view([-92, 3, -165], [-90.5, 3.3, -163], [-5, 18, -12], [-4, 18.5, -12], 'MBS and the Domes'),   // across the water: the Cloud Forest and Flower Dome before MBS
+    view([-52.5, 5, 60], [-50.5, 6, 57], [0, 22, -12], [2, 24, -12], 'ArtScience'),               // the lotus and MBS
+    view([-174.4, 14, -11.7], [-172, 15, -9], [-10, 30, -14], [-8, 32, -14], 'Singapore Flyer'),     // MBS framed in the Flyer
+    view([-102.7, 14, 162], [-100, 15, 158], [0, 24, -12], [2, 26, -12], 'Esplanade View'),   // over the durians
     view([34.6, 6, 106.8], [36.5, 6.5, 109], [55.2, 4, 131.3], [55.2, 4.5, 133.5], 'Clifford Pier'),
-    view([-4.6, 10, 225], [-2, 10.5, 228], [30, 5, 245], [31, 5.5, 248], 'Boat Quay, on the Singapore River'),
+    view([-4.6, 10, 225], [-2, 10.5, 228], [30, 5, 245], [31, 5.5, 248], 'Boat Quay'),
     view([165.4, 11, 173.8], [167, 12, 172.5], [146.3, 4, 162.8], [146.3, 4.5, 162.8], 'Lau Pa Sat'),
     view([-54.3, 7, 190.5], [-56, 7.5, 194], [-48, 6, 226], [-49, 6.5, 226], 'The Padang'),
-    view([-35.5, 42.9, -11.8], [-36.2, 43, -11.4], [-200, 22, 400], [-215, 22, 392], 'The SkyPark, looking out over the island'),
+    view([-35.5, 42.9, -11.8], [-36.2, 43, -11.4], [-200, 22, 400], [-215, 22, 392], 'SkyPark Lookout'),
     // the city: the CBD at night from around the bay, from the water, from the street and from above
     view([0, 52, -35], [-3, 52.5, -33], [-30, 15, 80], [-28, 15, 82], 'Above the SkyPark'),             // the deck, the lotus, the CBD
-    view([-55, 46, -20], [-52, 46.5, -17], [-30, 8, 50], [-29, 8, 52], 'Over the ArtScience Museum'),   // to the Esplanade and the city
-    view([-20, 8, 60], [-17, 8.5, 63], [60, 25, 160], [62, 25, 160], 'The CBD across the bay'),
-    view([20, 1.5, 115], [23, 1.7, 117], [80, 15, 170], [81, 16, 170], 'The Fullerton, from the water'),
-    view([-30, 5, 150], [-28, 5.5, 147], [60, 20, 150], [60, 21, 153], 'The Fullerton and the CBD'),    // the traffic on the bridge
-    view([40, 6, 40], [42, 6.5, 43], [90, 20, 150], [91, 21, 152], 'The skyline from Marina South'),
-    view([10, 2, 232], [12, 2.2, 234], [40, 4, 250], [41, 4.3, 251], 'The Singapore River'),           // along the river at Boat Quay
+    view([-55, 46, -20], [-52, 46.5, -17], [-30, 8, 50], [-29, 8, 52], 'Over the Museum'),   // to the Esplanade and the city
+    view([-20, 8, 60], [-17, 8.5, 63], [60, 25, 160], [62, 25, 160], 'CBD across the Bay'),
+    view([20, 1.5, 115], [23, 1.7, 117], [80, 15, 170], [81, 16, 170], 'The Fullerton'),
+    view([-30, 5, 150], [-28, 5.5, 147], [60, 20, 150], [60, 21, 153], 'Fullerton and CBD'),    // the traffic on the bridge
+    view([40, 6, 40], [42, 6.5, 43], [90, 20, 150], [91, 21, 152], 'Marina South'),
+    view([10, 2, 232], [12, 2.2, 234], [40, 4, 250], [41, 4.3, 251], 'Singapore River'),           // along the river at Boat Quay
     view([104, 10, 154], [103, 10.5, 156], [64, 3, 176], [64, 3.5, 177], 'Raffles Place'),             // down the park between the towers
-    view([-85, 65, 100], [-80, 66, 96], [-38, 2, 32], [-37, 2, 33], 'Marina Bay from above'),           // high over the lotus, MBS and the Gardens
-    view([-90, 2.1, 41], [-89.2, 2.2, 40.2], [-28, 15, -10], [-27, 15, -11], 'The Helix Bridge', [74, 68]),   // as in the photo: the Helix sweeping in from the left to MBS, a wide lens
-    view([-11.5, 4, 293], [-11.3, 4, 291.5], [-7, 3.2, 240], [-7, 3.2, 240], 'Elgin Bridge, Boat Quay', [26, 20]),   // the arch in rainbow light, MBS behind, a boat below: a long lens, slowly closing in
-    view([-16, 1.1, 133], [-17, 1.15, 133.6], [-66, 6.5, 152], [-66, 6.5, 152.4], 'The Esplanade and the Jubilee Bridge'),   // from the water, the bridge sweeping in to the durians
-    view([-22, 1.3, 80], [-20.5, 1.3, 80.5], [42, 12, 170], [43, 12, 170], 'The CBD from the bay', [40, 36]),   // the towers in their own colours over the water, the Fullerton below
+    view([-85, 65, 100], [-80, 66, 96], [-38, 2, 32], [-37, 2, 33], 'Bay from Above'),           // high over the lotus, MBS and the Gardens
+    view([-90, 2.1, 41], [-89.2, 2.2, 40.2], [-28, 15, -10], [-27, 15, -11], 'Helix Bridge', [74, 68]),   // as in the photo: the Helix sweeping in from the left to MBS, a wide lens
+    view([-11.5, 4, 293], [-11.3, 4, 291.5], [-7, 3.2, 240], [-7, 3.2, 240], 'Elgin Bridge', [26, 20]),   // the arch in rainbow light, MBS behind, a boat below: a long lens, slowly closing in
+    view([-16, 1.1, 133], [-17, 1.15, 133.6], [-66, 6.5, 152], [-66, 6.5, 152.4], 'Jubilee Bridge'),   // from the water, the bridge sweeping in to the durians
+    view([-22, 1.3, 80], [-20.5, 1.3, 80.5], [42, 12, 170], [43, 12, 170], 'CBD in Colour', [40, 36]),   // the towers in their own colours over the water, the Fullerton below
+    view([14.6, 0.82, -112.4], [14, 0.82, -112], [6.5, 3.6, -93], [6.5, 3.6, -93], 'Dragonfly Lake', [62, 56]),   // the Skyway between the trees, mirrored in the lake
+    view([34.6, 1.0, 189.4], [34, 1.0, 190], [-14, 4.8, 210], [-14, 4.8, 210], 'Victoria Theatre', [38, 34]),   // the clock tower over the floodlit Empress Place frontage
     view([-40, 9, 168], [-42, 9.5, 166], [-65, 3, 146], [-65, 3.5, 147], 'The Esplanade'),            // close by the durians, their sunshades lit
-    { follow: 0, place: 'A bumboat on the bay' },                                                        // out on the water with a bumboat
-    view([-30, 64, 200], [-26, 66, 194], [0, 30, -12], [2, 32, -12], 'The whole bay'),                 // from above
+    { follow: 0, place: 'Bumboat Ride' },                                                        // out on the water with a bumboat
+    view([-30, 64, 200], [-26, 66, 194], [0, 30, -12], [2, 32, -12], 'The Whole Bay'),                 // from above
   ];
   routes = [
     p => intro(easeIO((p - 0.16) / 0.84)),
@@ -790,10 +844,12 @@ let lastCh = '', lanternsWarm = false, memFocus = 0, shownPhoto = -1;
 // the finale's resting views: every VIEW_S seconds a soft dip to dark and on to the next one
 const finPlace = $('finPlace');
 const FIN_REST = 0.9, VIEW_S = Number(QS.get('viewS')) || 10, DIP_S = Math.min(0.8, VIEW_S * 0.15), cutEl = $('cut');   // ?viewS= is for testing
-let restT = 0, viewIdx = 0, snapCam = false, cycleFade = 0, cutFlash = 0, lastDark = 0;
+let restT = 0, viewIdx = 0, viewShift = 0, jumpTo = null, lastK = 0, snapCam = false, cycleFade = 0, cutFlash = 0, lastDark = 0;
 function restPose(T) {
-  const k = Math.floor(T / VIEW_S), i = k % finViews.length, s = T - k * VIEW_S, u = s / VIEW_S;
-  if (i !== viewIdx) { viewIdx = i; snapCam = true; }     // switched while the screen is dark
+  const k = Math.floor(T / VIEW_S), s = T - k * VIEW_S, u = s / VIEW_S, L = finViews.length;
+  if (k !== lastK) { lastK = k; if (jumpTo != null) { viewShift = ((jumpTo - k) % L + L) % L; jumpTo = null; } }   // a view picked from the list: cut to it in the dark
+  const i = (k + viewShift) % L;
+  if (i !== viewIdx) { viewIdx = i; snapCam = true; finPick?.(); }     // switched while the screen is dark
   cycleFade = Math.max(smooth(VIEW_S - DIP_S, VIEW_S, s), k === 0 ? 0 : 1 - smooth(0, DIP_S, s));
   const v = finViews[i], e = smooth(0, 1, u) * 0.5 + u * 0.5;   // an unhurried drift
   if (v.follow != null && bay.boats?.[v.follow]) {
@@ -832,7 +888,7 @@ function frame() {
     const since = (now - startT) / 1000;
     let pose = routePose(ai, p);
     if (id === 'ch-finale' && p >= FIN_REST) { restT += dt; pose = restPose(restT); }
-    else if (restT > 0) { if (viewIdx !== 0) { cutFlash = 1; snapCam = true; } restT = 0; viewIdx = 0; cycleFade = 0; }   // scrolled back up mid-cycle: cut back to the flight
+    else if (restT > 0) { if (viewIdx !== 0) { cutFlash = 1; snapCam = true; } restT = 0; viewIdx = 0; viewShift = 0; jumpTo = null; lastK = 0; cycleFade = 0; }   // scrolled back up mid-cycle: cut back to the flight
     {   // the lens: a finale view's own, else the default; eased, but cut while the screen is dark between views
       const want = (CAM && CAM[6]) ? CAM[6] - 48 : pose.fov != null ? pose.fov - 48 : 0;
       const next = snapCam ? want : fovShift + (want - fovShift) * Math.min(1, dt * 3);
@@ -887,16 +943,13 @@ function frame() {
     const place = id === 'ch-finale' && p >= FIN_REST ? finViews[viewIdx]?.place || '' : '';
     if (place && finPlace.textContent !== place) finPlace.textContent = place;
     finPlace.style.opacity = place ? (1 - cycleFade).toFixed(3) : '0';
-    finNext.classList.toggle('on', id === 'ch-finale' && p >= FIN_REST);
+    const finOn = id === 'ch-finale' && p >= FIN_REST;
+    finNext.classList.toggle('on', finOn); finScenes.classList.toggle('on', finOn);
+    if (!finOn && !finList.hidden) finList.hidden = true;
     if (id !== 'ch-memories') $('memCap').style.opacity = '0';
     if (id === 'ch-finale') {
-      if (!finaleShown) { finaleShown = true; nextFw = 0.8; }
-      nextFw -= dt;
-      if (nextFw <= 0 && p > 0.78) {
-        nextFw = 1.1 + Math.random() * 1.6;
-        const heart = Math.random() < 0.2;
-        fw.launch(V(-10 + (Math.random() - 0.5) * 110, 46 + Math.random() * 30, -14 - Math.random() * 24), heart ? { style: 'heart', palette: fw.palettes[1] } : {});
-      }
+      if (!finaleShown) { finaleShown = true; show.reset(); }
+      if (p > 0.78) show.update(dt);   // the orchestrated show, round and round while she watches
     }
     if (id !== 'ch-finale') finaleShown = false;
     tPos.copy(pose.pos); tLook.copy(pose.look);

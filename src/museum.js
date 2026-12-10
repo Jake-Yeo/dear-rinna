@@ -6,7 +6,8 @@ import landscape from './data/landscape.json';
 import map from './data/marina.json';
 
 const centre = new THREE.Vector2(-35.9, 38.15);
-const heights = [35, 35, 35, 35, 35, 60, 53, 47, 42, 37];
+// (aerial photo: the petals step down in a spiral, from the tall western crescent all the way round to the lowest beside it)
+const heights = [35, 33, 31.5, 30, 29, 60, 53, 47, 42, 38];
 const profiles = landscape.museumFingers.map(([ax, az, bx, bz], i) => {
   const a = new THREE.Vector2(ax, az),
     b = new THREE.Vector2(bx, bz);
@@ -182,7 +183,7 @@ export function museumShell() {
 // square-cut end with the skylight in it, facing outward. Where neighbours overlap near the middle their
 // undersides cut into each other, making the creases seen in photos.
 export function museumPetals() {
-  const under = [], top = [], sides = [], ends = [], glassG = [];
+  const under = [], top = [], sides = [], ends = [], glassG = [], reveals = [];
   const Rh = 2.6, rimY = 0.75 + 4.85, yb = 0.75 + 1.9;
   const N = 40, M = 14;
   const grid = (fn, flip) => {
@@ -200,12 +201,16 @@ export function museumPetals() {
     for (let i = 0; i < lo.length - 1; i++) { const a = i * 2; if (flip) idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); else idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
   };
-  for (const p of profiles) {
+  profiles.forEach((p, i) => {
     const R = p.radius, H = 0.75 + p.height, tall = p.height > 40 / map.S;
-    const W = 2.95, T = tall ? 0.95 : 1.45;
+    const T = tall ? 0.95 : 1.45;
+    // each petal fills its slot in the ring, its neighbours close beside it: a wedge with straight radial sides
+    const gap = (q) => Math.abs(((q.bearing - p.bearing + Math.PI * 3) % tau) - Math.PI);
+    const half = Math.min(gap(profiles[(i + 1) % 10]), gap(profiles[(i + 9) % 10])) / 2;
+    const W = 2 * R * Math.sin(half) * 0.93;
     const ax = new THREE.Vector2(Math.cos(p.bearing), Math.sin(p.bearing)), pr = new THREE.Vector2(-ax.y, ax.x);
     const r0 = 0.4;
-    const width = (x) => W * (0.68 + 0.32 * x);   // (aerial photo: about 17 m across the cut end, narrowing into the dish)
+    const width = (x) => W * Math.max(0.18, x);   // (aerial photo: wedges, widest at the cut end, narrowing into the dish)
     const yBot = (x, s) => yb + (H - T - yb) * (1 - Math.sqrt(Math.max(0, 1 - x * x))) + width(x) * 0.5 * 0.55 * (1 - 0.55 * x ** 6) * (1 - Math.sqrt(1 - s * s));   // rounded across below, squarer at the cut end
     const yTop = (r) => r <= Rh ? rimY - 0.9 + 0.85 * (r / Rh) ** 2 : rimY + (H - rimY) * ((r - Rh) / (R - Rh)) ** 1.7;
     const at = (t, s, y) => { const r = r0 + (R - r0) * t, x = r / R, w = width(x) / 2; return new THREE.Vector3(centre.x + ax.x * r + pr.x * s * w, y, centre.y + ax.y * r + pr.y * s * w); };
@@ -217,23 +222,37 @@ export function museumPetals() {
       for (let i = 0; i <= N; i++) { const t = i / N; lo.push(at(t, sg, yBot(rOf(t) / R, sg))); hi.push(at(t, sg, yTop(rOf(t)))); }
       sides.push(strip(lo, hi, sg > 0));
     }
-    // the square-cut end, white, with the skylight set in it (dark glass, a white frame all round)
-    const lo = [], hi = [], gl = [], gh = [];
-    for (let j = 0; j <= M; j++) {
-      const s = j / M * 2 - 1, b = yBot(1, s), tp = yTop(R);
-      lo.push(at(1, s, b)); hi.push(at(1, s, tp));
-      const gs = s * 0.86, gb = Math.max(yBot(1, gs), tp - (tp - b) * 0.62) + 0.06;
-      const o = new THREE.Vector3(ax.x * 0.015, 0, ax.y * 0.015);
-      gl.push(at(1, gs, gb).add(o)); gh.push(at(1, gs, tp - 0.12).add(o));
+    // the square-cut end, as in photos from the water: a thick white frame (a deep lintel across the top, a sill
+    // and a jamb each side) round the skylight, the glass set well back inside it so the opening reads as a box
+    // cut into the petal's tip, the lintel shading the glass
+    {
+      const tp = yTop(R), D = 0.75 * (tall ? 0.75 : 1), tR = 1 - D / (R - r0), SO = 6 / 7, LIN = tall ? 0.16 : 0.22;
+      const gb = (gs) => Math.max(yBot(1, gs), tp - (tp - yBot(1, 0)) * 0.62) + 0.06;
+      const span = (a, b, n) => Array.from({ length: n + 1 }, (_, j) => a + (b - a) * j / n);
+      const wall = (ss, lo, hi) => ends.push(strip(ss.map(lo), ss.map(hi), false));
+      // the jambs' faces, full height, outside the opening
+      for (const ss of [span(-1, -SO, 3), span(SO, 1, 3)]) wall(ss, (q) => at(1, q, yBot(1, q)), (q) => at(1, q, tp));
+      const mid = span(-SO, SO, 12);
+      wall(mid, (q) => at(1, q, yBot(1, q)), (q) => at(1, q, gb(q)));          // below the opening
+      wall(mid, (q) => at(1, q, tp - LIN), (q) => at(1, q, tp));               // the lintel's face
+      // the reveals, running back from the face to the glass
+      reveals.push(strip(mid.map((q) => at(1, q, gb(q))), mid.map((q) => at(tR, q, gb(q))), true));            // sill
+      reveals.push(strip(mid.map((q) => at(1, q, tp - LIN)), mid.map((q) => at(tR, q, tp - LIN)), false));                               // soffit under the lintel
+      for (const q of [-SO, SO]) {
+        const ys = span(0, 1, 6), y = (k, q2) => gb(q2) + (tp - LIN - gb(q2)) * k;
+        reveals.push(strip(ys.map((k) => at(1, q, y(k, q))), ys.map((k) => at(tR, q, y(k, q))), q > 0));                               // jambs
+      }
+      // the glass, deep in the box, its mullions dark against the light inside
+      const gl = mid.map((q) => at(tR, q, gb(q))), gh = mid.map((q) => at(tR, q, tp - LIN));
+      glassG.push(strip(gl, gh, false));
     }
-    ends.push(strip(lo, hi, false)); glassG.push(strip(gl, gh, false));
-  }
+  });
   // the central rainwater dish, sloping down to the oculus
   const dishPts = [];
   for (let k = 0; k <= 12; k++) { const r = 0.45 + (Rh + 0.05 - 0.45) * k / 12; dishPts.push(new THREE.Vector2(r, rimY - 0.9 + 0.85 * (r / Rh) ** 2 + 0.03)); }
   const dish = new THREE.LatheGeometry(dishPts, 72).translate(centre.x, 0, centre.y); dish.deleteAttribute('uv');
   const oculus = new THREE.CylinderGeometry(0.45, 0.45, 2.2, 40, 1, true).translate(centre.x, rimY - 0.9 - 1.1 + 0.03 + 0.17, centre.y);
-  return { under: mergeGeometries(under), top: mergeGeometries([...top, dish]), sides: mergeGeometries([...sides]), ends: mergeGeometries(ends), glass: mergeGeometries(glassG), oculus };
+  return { under: mergeGeometries(under), top: mergeGeometries([...top, dish]), sides: mergeGeometries([...sides]), ends: mergeGeometries(ends), glass: mergeGeometries(glassG), reveals: mergeGeometries(reveals), oculus };
 }
 
 export function artScienceMuseum() {
@@ -243,7 +262,7 @@ export function artScienceMuseum() {
     new THREE.MeshStandardMaterial({ color: '#f1efea', roughness: 0.34, metalness: 0.04 }),
   );
   const roof = washed(
-    new THREE.MeshStandardMaterial({ color: '#c9cdcf', roughness: 0.5, metalness: 0.1, emissive: '#c8d0dc', emissiveIntensity: 0.22 }),
+    new THREE.MeshStandardMaterial({ color: '#c9cdcf', roughness: 0.5, metalness: 0.1, emissive: '#c8d0dc', emissiveIntensity: 0.1 }),
   );   // the petals' inner faces: lit too, a little dimmer than the outside
   // At night the petals glow: lit white from below and within, brightest towards the fingertips
   skin.emissive = new THREE.Color('#e9eef6'); skin.emissiveIntensity = 0.07;   // low: the uplights' shading must show the cups' form
@@ -272,8 +291,8 @@ export function artScienceMuseum() {
     metalness: 0.2,
     roughness: 0.35,
     clearcoat: 0.1,
-    emissive: '#9fb4cc',
-    emissiveIntensity: 0.18,
+    emissive: '#7f9cb8',
+    emissiveIntensity: 0.07,
   });
   const part = (geo, mat, name) => {
     const m = new THREE.Mesh(geo, mat);
@@ -289,6 +308,8 @@ export function artScienceMuseum() {
   part(petals.top, roof, 'Rainwater collection roof and dish');
   part(petals.sides, washed(new THREE.MeshStandardMaterial({ color: '#c3c7c9', roughness: 0.42, metalness: 0.45, emissive: '#c8d0dc', emissiveIntensity: 0.09 })), 'Stainless steel petal sides');
   part(petals.glass, glass, 'Ten fingertip skylights');
+  // the reveals round each skylight: the same white cladding, but in the frame's own shadow
+  part(petals.reveals, new THREE.MeshStandardMaterial({ color: '#7d848b', roughness: 0.5, metalness: 0.2, emissive: '#5a6470', emissiveIntensity: 0.25 }), 'Skylight reveals');
   part(petals.oculus, roof, 'Oculus');
   const legs = [];
   function column(a, b, r) {
@@ -345,7 +366,7 @@ export function artScienceMuseum() {
   for (let i = 0; i < verts.count; i++)
     verts.setY(i, verts.getY(i) + 1.83 + 0.12 * Math.cos((verts.getZ(i) - 38) * 0.75));
   canopy.computeVertexNormals();
-  part(canopy, roof, 'Mapped entrance canopy');
+  part(canopy, new THREE.MeshStandardMaterial({ color: '#2a3a44', metalness: 0.5, roughness: 0.2, emissive: '#6a7a86', emissiveIntensity: 0.12, transparent: true, opacity: 0.75 }), 'Mapped entrance canopy (glass)');
   for (let i = 0; i < canopyRing.length; i += 6) {
     const post = new THREE.CylinderGeometry(0.046, 0.06, 1.06, 8);
     post.translate(canopyRing[i], 1.29, canopyRing[i + 1]);
@@ -396,6 +417,5 @@ export function artScienceMuseum() {
       group.add(new THREE.Points(fg, new THREE.PointsMaterial({ color: '#f4a8c4', size: 0.07 })));
     }
   }
-  group.userData.skin = skin;   // for the Spectra show (spectra.js)
   return group;
 }

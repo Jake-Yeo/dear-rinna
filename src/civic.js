@@ -70,8 +70,12 @@ export function isCivic(kind, ring) {
   let cx = 0, cz = 0, n = 0;
   for (const p of ring) { cx += p[0]; cz += p[1]; n++; }
   cx /= n; cz /= n;
-  return cx > -73 && cx < -30 && cz > 217 && cz < 235;
+  return (cx > -73 && cx < -30 && cz > 217 && cz < 235) || riverside(cx, cz);
 }
+// the colonial buildings on the river's north bank, also in stone: the Asian Civilisations Museum (the old
+// Empress Place Building) and, behind it, the Victoria Theatre and Concert Hall
+const RIVERSIDE = [[4.8, 203.5], [8.1, 195.4], [2.6, 212.4], [-14.4, 207.9], [-15.9, 220.4]];   // (the museum in three parts; the Arts House)
+const riverside = (cx, cz) => RIVERSIDE.some(([x, z]) => Math.hypot(cx - x, cz - z) < 1);
 
 // One sheet of four facade bays, the full height of the building: a rusticated base with small windows, a
 // string course, tall windows on the main floor under hood mouldings, a second row above, small attic
@@ -145,7 +149,8 @@ function stoneBuildings() {
   const BAY = 0.85;   // a bay is about 4.4 m
   for (const [kind, , base, top, ext] of MAP.b) {
     const ring = []; for (let k = 0; k < ext.length; k += 2) ring.push([ext[k], ext[k + 1]]);
-    if (!isCivic(kind, ring) || ring.length > 8) continue;   // (the round drum footprints are the dome's)
+    if (!isCivic(kind, ring)) continue;
+    { let cx = 0, cz = 0; for (const [x, z] of ring) { cx += x; cz += z; } if (ring.length > 8 && !riverside(cx / ring.length, cz / ring.length)) continue; }   // (the round drum footprints are the dome's)
     let a2 = 0; for (let k = 0; k < ring.length; k++) { const [x1, z1] = ring[k], [x2, z2] = ring[(k + 1) % ring.length]; a2 += x1 * z2 - x2 * z1; }
     if (a2 < 0) ring.reverse();
     const ground = Y0 + terrainMetres(ring[0][0], ring[0][1]) * M, y0 = ground + base - 0.05, y1 = ground + top;
@@ -362,10 +367,61 @@ export function cliffordPier() {
   return group;
 }
 
+// The Victoria Theatre and Concert Hall's clock tower (1906), from photos: a tall square stone shaft rising from
+// between the two halls, its corners in pilasters, the clock stage near the top with a lit face on every side,
+// an arcaded belfry above it, a short pyramid roof and a slender spire, the whole floodlit warm at night.
+function victoriaClock() {
+  const rec = MAP.b[8021], ext = rec[4], ring = [];
+  for (let k = 0; k < ext.length; k += 2) ring.push([ext[k], ext[k + 1]]);
+  let cx = 0, cz = 0, best = 0, ang = 0;
+  for (let k = 0; k < ring.length; k++) {
+    const [ax, az] = ring[k], [bx, bz] = ring[(k + 1) % ring.length], l = Math.hypot(bx - ax, bz - az);
+    cx += ax; cz += az; if (l > best) { best = l; ang = Math.atan2(bz - az, bx - ax); }
+  }
+  cx /= ring.length; cz /= ring.length;
+  const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = -ang;
+  const stone = [], trim = [];
+  const box = (w, h, d, x, y, z, list = stone) => { const b = new THREE.BoxGeometry(w, h, d); b.translate(x, y, z); list.push(b); };
+  const S = 1.45, top = Y0 + 7.4;
+  box(S, top - Y0, S, 0, (Y0 + top) / 2, 0);                                                     // the shaft
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(0.24, top - Y0 - 0.2, 0.24, sx * (S / 2 - 0.06), (Y0 + top) / 2 - 0.1, sz * (S / 2 - 0.06), trim);   // corner pilasters
+  for (const y of [Y0 + 3.0, Y0 + 5.2]) box(S + 0.1, 0.1, S + 0.1, 0, y, 0, trim);           // string courses
+  box(S + 0.2, 0.16, S + 0.2, 0, top, 0, trim);                                                 // cornice under the clock stage
+  box(1.55, 1.15, 1.55, 0, top + 0.08 + 0.575, 0);                                              // the clock stage
+  box(1.7, 0.14, 1.7, 0, top + 1.3, 0, trim);
+  // the belfry: a pier at each corner, open arches between (dark, a faint warm glow inside)
+  const by = top + 1.37, bh = 0.85;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(0.3, bh, 0.3, sx * 0.55, by + bh / 2, sz * 0.55, trim);
+  box(1.0, bh * 0.9, 1.0, 0, by + bh * 0.45, 0, []);
+  const inner = new THREE.BoxGeometry(0.9, bh * 0.85, 0.9); inner.translate(0, by + bh * 0.43, 0);
+  box(1.45, 0.12, 1.45, 0, by + bh + 0.06, 0, trim);
+  const roof = new THREE.ConeGeometry(0.98, 0.75, 4, 1); roof.rotateY(Math.PI / 4); roof.translate(0, by + bh + 0.12 + 0.375, 0); trim.push(roof);
+  const spire = new THREE.CylinderGeometry(0.02, 0.07, 0.75, 6); spire.translate(0, by + bh + 0.87 + 0.37, 0); trim.push(spire);
+  const ball = new THREE.SphereGeometry(0.06, 8, 6); ball.translate(0, by + bh + 0.87 + 0.1, 0); trim.push(ball);
+  const lit = (c, e, k) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, emissive: e, emissiveIntensity: k });
+  g.add(new THREE.Mesh(mergeGeometries(stone), lit('#ece1c8', '#8a6c44', 0.95)));
+  g.add(new THREE.Mesh(mergeGeometries(trim), lit('#f4ead4', '#a8875a', 1.05)));
+  g.add(new THREE.Mesh(inner, new THREE.MeshBasicMaterial({ color: '#5a3a1c' })));
+  // the clock faces: a white dial with its hour marks and hands, lit from behind
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  x.fillStyle = '#fff4dc'; x.beginPath(); x.arc(64, 64, 60, 0, 7); x.fill();
+  x.strokeStyle = '#3a2a18'; x.lineWidth = 4; x.beginPath(); x.arc(64, 64, 57, 0, 7); x.stroke();
+  for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; x.lineWidth = i % 3 ? 3 : 6; x.beginPath(); x.moveTo(64 + Math.sin(a) * 44, 64 - Math.cos(a) * 44); x.lineTo(64 + Math.sin(a) * 54, 64 - Math.cos(a) * 54); x.stroke(); }
+  x.lineWidth = 6; x.beginPath(); x.moveTo(64, 64); x.lineTo(64 + 26, 64 - 14); x.stroke();
+  x.lineWidth = 4; x.beginPath(); x.moveTo(64, 64); x.lineTo(64 - 6, 64 - 46); x.stroke();
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const faceMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.4, color: new THREE.Color(1.25, 1.2, 1.1) });
+  const faces = [];
+  for (let k = 0; k < 4; k++) { const f = new THREE.PlaneGeometry(0.92, 0.92); f.translate(0, 0, 0.79); f.rotateY(k * Math.PI / 2); f.translate(0, top + 0.66, 0); faces.push(f); }
+  g.add(new THREE.Mesh(mergeGeometries(faces), faceMat));
+  return g;
+}
+
 export function civicDistrict() {
   const root = new THREE.Group(); root.name = 'Civic District: City Hall and the former Supreme Court';
   const stoneWalls = stoneBuildings(); root.add(stoneWalls.group);
   const pier = cliffordPier(); root.add(pier);
+  root.add(victoriaClock());
   // City Hall: front along the Padang, 18 columns over the middle of the facade
   const ch = portico([-70.9, 217.7], [-46.0, 220.3], 0.2, 0.8, { n: 18, podium: 0.62, colH: 1.95, r: 0.115, depth: 0.95, entab: 0.32, attic: 0.3 });
   // the former Supreme Court: its portico on the Padang side, with a pediment

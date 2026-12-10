@@ -182,6 +182,25 @@ html.clean #story, html.clean .dots, html.clean #gate { display: none !important
   font-weight: 600; font-size: 14px; color: var(--ink); background: rgba(8, 10, 26, .72); border: 1px solid rgba(232, 196, 138, .55);
   opacity: 0; pointer-events: none; transition: opacity .5s; }
 .fin-next.on { opacity: 1; pointer-events: auto; }
+/* and a list of them all by name, to jump to any one */
+.fin-scenes { position: absolute; right: calc(146px + var(--safe-r, 0px)); bottom: calc(118px + var(--safe-b)); height: 38px; padding: 0 16px; border-radius: 99px;
+  font-weight: 600; font-size: 14px; color: var(--ink); background: rgba(8, 10, 26, .72); border: 1px solid rgba(232, 196, 138, .55);
+  opacity: 0; pointer-events: none; transition: opacity .5s; }
+.fin-scenes.on { opacity: 1; pointer-events: auto; }
+.fin-list { position: absolute; z-index: 5; right: calc(16px + var(--safe-r, 0px)); bottom: calc(164px + var(--safe-b)); width: min(300px, calc(100vw - 32px));
+  max-height: min(58vh, 460px); overflow-y: auto; padding: 6px; border-radius: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px;
+  background: rgba(8, 10, 26, .9); border: 1px solid rgba(232, 196, 138, .45); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.fin-list[hidden] { display: none; }
+.fin-list button { text-align: left; padding: 8px 10px; border-radius: 10px; font-size: 13px; line-height: 1.2; color: var(--ink); background: none; border: 0; }
+.fin-list button:hover { background: rgba(232, 196, 138, .14); }
+.fin-list button.cur { color: var(--gold); background: rgba(232, 196, 138, .1); }
+@media (max-width: 600px) {
+  .fin-next, .fin-scenes { height: 32px; padding: 0 12px; font-size: 13px; }
+  .fin-scenes { right: calc(118px + var(--safe-r, 0px)); }
+  .fin-list { right: calc(12px + var(--safe-r, 0px)); bottom: calc(156px + var(--safe-b)); width: min(264px, calc(100vw - 24px)); max-height: min(40vh, 300px);
+    padding: 4px; border-radius: 12px; gap: 0; }
+  .fin-list button { padding: 6px 8px; font-size: 12px; border-radius: 8px; }
+}
 .fin-place { padding: 0 140px; }
 @media (max-width: 600px) { .fin-place { padding: 0 16px; bottom: calc(166px + var(--safe-b)); } }
 

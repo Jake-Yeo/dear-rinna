@@ -47,7 +47,7 @@ function trunkMaterial(y0) {
         float rad = length(vL.xz);
         float y = vL.y / y0;
         // the light show: a new colour climbs the trunk from the uplights at its foot
-        vec3 tint = mix(tintA, tint2, 1. - smoothstep(rise - .06, rise + .02, y));
+        vec3 tint = mix(tintA, tint2, 1. - smoothstep(rise - .06, rise + .02, y)) * (1. + 1.4 * exp(-pow((y - rise) / .05, 2.)) * step(rise, 1.05));
         vec2 p = vec2(ang * rad, vL.y);                 // unrolled trunk surface, in world units
         float px = length(fwidth(p));
         vec3 L1 = leaves(p * 11.), L2 = leaves(p * 26. + 4.);
@@ -74,6 +74,7 @@ function trunkMaterial(y0) {
         col = col * (.35 + 2.6 * up * tint) + tint * .05 * up * (.4 + shape) + vec3(.004,.006,.012);
         // the small lights threaded through the planting: sharp points, fading out (not to grey) with distance
         float fairy = step(.982, fract(L1.y * 91.7)) * (1. - smoothstep(.05, .13, L1.x)) * detail;
+        fairy *= mix(.3, 1.5, 1. - smoothstep(rise - .02, rise + .02, y));   // switched on from the foot up, behind the climbing colour
         col += fairy * mix(vec3(1.4, 1.3, 1.1), tint * 1.6, .4);
         col *= .85 + .15 * clamp(dot(vN, normalize(vec3(.3, .2, 1.))), 0., 1.);
         gl_FragColor = vec4(col, 1.);
@@ -300,7 +301,7 @@ export function createGrove(scene) {
   }
   const idx = []; for (let i = 0; i < pts.length - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
   const dg = new THREE.BufferGeometry().setFromPoints(deck); dg.setIndex(idx); dg.computeVertexNormals();
-  root.add(new THREE.Mesh(dg, new THREE.MeshStandardMaterial({ color: '#3b3428', roughness: 0.7, emissive: '#5c4020', emissiveIntensity: 0.6, side: THREE.DoubleSide })));
+  root.add(new THREE.Mesh(dg, new THREE.MeshStandardMaterial({ color: '#2a251e', roughness: 0.7, emissive: '#3a2814', emissiveIntensity: 0.35, side: THREE.DoubleSide })));
   const rgeo = new THREE.BufferGeometry(); rgeo.setAttribute('position', new THREE.Float32BufferAttribute(rail, 3));
   // balusters: thin steel posts (real geometry), and tube handrails along both edges
   {
@@ -317,8 +318,42 @@ export function createGrove(scene) {
   }
   // top rails and the warm LED strip under the deck
 
-  const ledG = new THREE.BufferGeometry(); ledG.setAttribute('position', new THREE.Float32BufferAttribute(led, 3));
-  root.add(new THREE.Points(ledG, new THREE.PointsMaterial({ color: '#d99a4a', size: 0.09 })));
+  // the deck's fascia and underside, lit as in night photos: a continuous band of light along both edges, thin
+  // warm gold line of LEDs along both edges of a dark deck, the underside faintly warm
+  {
+    const P = [], C = [], I = [], U = [], CU = [], IU = [], cBlue = new THREE.Color('#ffb860'), cGold = new THREE.Color('#ffc66a'), cc = new THREE.Color();
+    const N = pts.length - 1;
+    for (const sgn of [1, -1]) {
+      const base = P.length / 3;
+      for (let i = 0; i <= N; i++) {
+        const u = i / N, tng = arc.getTangentAt(u), n = new THREE.Vector3(-tng.z, 0, tng.x).multiplyScalar(0.31 * sgn), q = pts[i].clone().add(n);
+        P.push(q.x, Y - 0.07, q.z, q.x, Y - 0.12, q.z);
+        cc.copy(cBlue).lerp(cGold, THREE.MathUtils.smoothstep(u, 0.25, 0.75)).multiplyScalar(1.1);
+        C.push(cc.r, cc.g, cc.b, cc.r * 0.8, cc.g * 0.8, cc.b * 0.8);
+        if (i < N) { const k = base + i * 2; I.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+      }
+    }
+    for (let i = 0; i <= N; i++) {
+      const u = i / N, tng = arc.getTangentAt(u), n = new THREE.Vector3(-tng.z, 0, tng.x).multiplyScalar(0.3), a = pts[i].clone().add(n), b = pts[i].clone().sub(n);
+      U.push(a.x, Y - 0.125, a.z, b.x, Y - 0.125, b.z);
+      cc.copy(cBlue).lerp(cGold, THREE.MathUtils.smoothstep(u, 0.25, 0.75)).multiplyScalar(0.07);
+      CU.push(cc.r, cc.g, cc.b, cc.r, cc.g, cc.b);
+      if (i < N) { const k = i * 2; IU.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    }
+    const mk = (pos, col, idx) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); return g; };
+    root.add(new THREE.Mesh(mk(P, C, I), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+    root.add(new THREE.Mesh(mk(U, CU, IU), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+    // people strolling along the walkway, dark against the sky, some by the rail
+    const ppl = []; let sd = 7;
+    const r = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    for (let k = 0; k < 34; k++) {
+      const u = 0.03 + 0.94 * r(), q = arc.getPointAt(u), tng = arc.getTangentAt(u), off = (r() - 0.5) * 0.4;
+      const h = 0.3 + 0.05 * r();
+      const body = new THREE.CylinderGeometry(0.035, 0.045, h * 0.78, 5); body.translate(q.x - tng.z * off, Y + h * 0.39, q.z + tng.x * off); ppl.push(body);
+      const head = new THREE.SphereGeometry(0.035, 5, 4); head.translate(q.x - tng.z * off, Y + h * 0.9, q.z + tng.x * off); ppl.push(head);
+    }
+    root.add(new THREE.Mesh(mergeGeometries(ppl.map(g => g.toNonIndexed())), new THREE.MeshBasicMaterial({ color: '#141018' })));
+  }
   // the warm LED strip along the foot of each balustrade, as in photos of the Skyway at dusk: it lights the
   // deck's edges and the glass panels, a thin golden line curving away between the trees
   {
@@ -348,11 +383,11 @@ export function createGrove(scene) {
     update(t) {
       // Garden Rhapsody, tamed: every so often each tree takes a new colour, which climbs the trunk from the
       // uplights at its foot and then radiates out across the canopy from the hub; the trees run out of step
-      const C = 18, A = new THREE.Color(), B = new THREE.Color();
+      const C = 5, A = new THREE.Color(), B = new THREE.Color();
       all.forEach(({ mats, phase }, i) => {
-        const s = t + phase * 4.1 + 1000, k = Math.floor(s / C), prog = Math.min(1, (s - k * C) / 6);
+        const s = t + (phase % 1.7) + 1000, k = Math.floor(s / C), prog = Math.min(1, (s - k * C) / 3);
         const hA = SHOW[(k + i) % SHOW.length], hB = SHOW[(k + i + 1) % SHOW.length];
-        const rise = Math.min(1, prog / 0.45), wave = Math.max(0, Math.min(1, (prog - 0.4) / 0.6));
+        const rise = Math.min(1.08, prog / 0.6 * 1.08), wave = Math.max(0, Math.min(1, (prog - 0.6) / 0.4));
         const l = 0.94 + 0.06 * Math.sin(t * 0.5 + phase * 2);
         mats.trunk.uniforms.tintA.value.setHSL(hA, 0.8, 0.55); mats.trunk.uniforms.tint2.value.setHSL(hB, 0.8, 0.55); mats.trunk.uniforms.rise.value = rise;
         mats.membrane.uniforms.tintA.value.setHSL(hA, 0.85, 0.5).multiplyScalar(l); mats.membrane.uniforms.tint2.value.setHSL(hB, 0.85, 0.5).multiplyScalar(l); mats.membrane.uniforms.wave.value = wave;
