@@ -130,8 +130,10 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
     for (let k = 0; k < 6; k++) { B.n.push(nx, 0, nz); B.s.push(seed); if (B.t) { B.t.push(top); B.b.push(base); } }
   };
   const LPS = MAP.marks.lauPaSat;
+  const signSites = [];
   for (const [id, record] of MAP.b.entries()) {
     const [kind, seed, base, top, ext, holes, roof] = record;
+    if (Math.hypot(ext[0] + 87.9, ext[1] - 93.5) < 0.3) continue;   // NS Square: a building site (the old Float), not a block
     if (LAKESIDE_TRIO.some(([tx, tz]) => Math.hypot(ext[0] - tx, ext[1] - tz) < 1.6)) continue;   // the lakeside Supertrees
     const name=MAP.lightingNames[id];
     const B = buf[kind];
@@ -149,6 +151,7 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
     const hs = (holes || []).map(h => { const p = ring(h); if (area(p) > 0) p.reverse(); return p; });
     const terrain = terrainMetres(out[0][0], out[0][1]) / MAP.S;
     const y0 = LAND_Y + terrain + base - 0.05, y1 = LAND_Y + terrain + top;
+    if (top > 26 && (seed * 37 % 100) < 55) signSites.push([out, y1, seed]);   // a lit sign near the top
     if(name==='The Fullerton Hotel' || name==='National Gallery Singapore' || name==='Victoria Theatre and Concert Hall'){
       for(let i=0;i<out.length;i++){
         const [ax,az]=out[i],[bx,bz]=out[(i+1)%out.length];
@@ -359,6 +362,82 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
   root.add(redPts);
   // Lau Pa Sat: its own detailed model (src/laupasat.js) stands in for the map's plain octagon
   if (MAP.marks.lauPaSat) { const [x, z, r] = MAP.marks.lauPaSat; root.add(lauPaSat(x, z, r, LAND_Y)); }
+  // ── lit signs near the tops of the towers, and a tower crane over a building site: the skyline's colour.
+  // The signs are generic marks and wordmark bars, not real logos, in the colours the real ones glow at night.
+  {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 128; const x = c.getContext('2d');
+    const rnd = (k => () => ((k = (k * 16807) % 2147483647) / 2147483647))(7);
+    const bars = (x0, y, h, color, w = 112) => {   // a word: letters of uneven width
+      x.fillStyle = color; let px = x0;
+      while (px < x0 + w - 8) { const lw = 5 + rnd() * 9; x.fillRect(px, y, lw, h); px += lw + 2 + (rnd() < 0.2 ? 6 : 0); }
+    };
+    const T = i => i * 128;
+    // 0: red square mark with a white sweep
+    x.fillStyle = '#ff2a1e'; x.fillRect(T(0) + 24, 24, 80, 80); x.strokeStyle = '#fff'; x.lineWidth = 12; x.beginPath(); x.arc(T(0) + 64, 52, 26, 0.2, Math.PI - 0.2); x.stroke();
+    // 1: white wordmark
+    bars(T(1) + 8, 52, 24, '#ffffff');
+    // 2: yellow box, dark word
+    x.fillStyle = '#ffd21f'; x.fillRect(T(2) + 6, 40, 116, 48); bars(T(2) + 16, 54, 20, '#2a2410', 96);
+    // 3: red disc and white word
+    x.fillStyle = '#ff3030'; x.beginPath(); x.arc(T(3) + 22, 64, 14, 0, 7); x.fill(); bars(T(3) + 42, 54, 20, '#ffffff', 80);
+    // 4: magenta mark, lilac word
+    x.fillStyle = '#ff3cc8'; x.fillRect(T(4) + 8, 50, 26, 26); bars(T(4) + 40, 54, 18, '#c9b6ff', 80);
+    // 5: green mark, white word
+    x.fillStyle = '#3cff7a'; x.beginPath(); x.ellipse(T(5) + 22, 64, 10, 16, 0.6, 0, 7); x.fill(); bars(T(5) + 40, 54, 20, '#ffffff', 80);
+    // 6: cyan word
+    bars(T(6) + 8, 52, 22, '#7ae8ff');
+    // 7: red word
+    bars(T(7) + 8, 52, 24, '#ff4a3a');
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const geos = [];
+    const placed = [];
+    signSites.sort((a, b) => b[1] - a[1]);
+    for (const [out, y1, seed] of signSites) {
+      const ox0 = out.reduce((q, v) => q + v[0], 0) / out.length, oz0 = out.reduce((q, v) => q + v[1], 0) / out.length;
+      if (placed.some(([px, pz]) => Math.hypot(px - ox0, pz - oz0) < 5)) continue;   // one sign to a tower
+      placed.push([ox0, oz0]);
+      let best = -1, bl = 0;
+      for (let i = 0; i < out.length; i++) { const [ax, az] = out[i], [bx, bz] = out[(i + 1) % out.length]; const l = Math.hypot(bx - ax, bz - az); if (l > bl) { bl = l; best = i; } }
+      if (bl < 1.5) continue;
+      const tile = seed % 8, size = Math.min(bl * 0.62, 5.5);
+      const faces = [best, (best + Math.floor(out.length / 2)) % out.length];
+      for (const i of faces) {
+        const [ax, az] = out[i], [bx, bz] = out[(i + 1) % out.length], l = Math.hypot(bx - ax, bz - az);
+        if (l < 1.5) continue;
+        let nx = (bz - az) / l, nz = -(bx - ax) / l;
+        const ox = out.reduce((q, v) => q + v[0], 0) / out.length, oz = out.reduce((q, v) => q + v[1], 0) / out.length;
+        if (nx * ((ax + bx) / 2 - ox) + nz * ((az + bz) / 2 - oz) < 0) { nx = -nx; nz = -nz; }   // face outward
+        const g = new THREE.PlaneGeometry(size, size * 0.5);
+        const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) { uv.setX(k, (tile + uv.getX(k)) / 8); uv.setY(k, 0.25 + uv.getY(k) * 0.5); }
+        g.rotateY(Math.atan2(nx, nz)); g.translate((ax + bx) / 2 + nx * 0.08, y1 - size * 0.25 - 0.45, (az + bz) / 2 + nz * 0.08);
+        geos.push(g);
+      }
+    }
+    if (geos.length) root.add(new THREE.Mesh(mergeGeometries(geos), new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.25, 1.25, 1.25), transparent: true, alphaTest: 0.35, depthWrite: false, toneMapped: false })));
+    // a tower crane on a building site among the towers, its jib lit by a red light at the tip and the top
+    {
+      let site = null;
+      for (let r = 0; r < 30 && !site; r += 1.5) for (let a = 0; a < 6.3 && !site; a += 0.5) {
+        const px = 52 + r * Math.cos(a), pz = 196 + r * Math.sin(a);
+        if (![[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]].some(([dx, dz]) => mapped(px + dx, pz + dz))) site = [px, pz];
+      }
+      if (site) {
+        const [cx, cz] = site, H = 30, parts = [];
+        const box = (w, h, d, x0, y0, z0) => { const b = new THREE.BoxGeometry(w, h, d); b.translate(x0, y0, z0); parts.push(b); };
+        for (const [dx, dz] of [[-.17, -.17], [.17, -.17], [-.17, .17], [.17, .17]]) box(.05, H, .05, cx + dx, LAND_Y + H / 2, cz + dz);
+        for (let y = 1; y < H; y += 0.9) { box(.38, .03, .03, cx, LAND_Y + y, cz - .17); box(.38, .03, .03, cx, LAND_Y + y, cz + .17); box(.03, .03, .38, cx - .17, LAND_Y + y, cz); box(.03, .03, .38, cx + .17, LAND_Y + y, cz); }
+        box(.6, .5, .6, cx, LAND_Y + H + .25, cz);                       // the cab and slewing ring
+        box(12, .22, .26, cx - 5.5, LAND_Y + H + .6, cz);                 // the jib
+        box(4, .3, .3, cx + 2.5, LAND_Y + H + .6, cz);                    // the counter-jib
+        box(1, .7, .5, cx + 4, LAND_Y + H + .2, cz);                      // its counterweight
+        box(.08, 2.2, .08, cx, LAND_Y + H + 1.5, cz);                     // the A-frame
+        const mesh = new THREE.Mesh(mergeGeometries(parts.map(q => q.toNonIndexed())), new THREE.MeshStandardMaterial({ color: '#c9a032', roughness: .6, emissive: '#3a2c10', emissiveIntensity: .8 }));
+        root.add(mesh);
+        const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute([cx - 11.4, LAND_Y + H + .75, cz, cx, LAND_Y + H + 2.65, cz, cx + 4.4, LAND_Y + H + .8, cz], 3));
+        root.add(new THREE.Points(lg, new THREE.PointsMaterial({ color: '#ff2a2a', size: .5 })));
+      }
+    }
+  }
   root.userData = { anim, red: [redPts] };
   return root;
 }

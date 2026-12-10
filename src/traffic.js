@@ -182,19 +182,19 @@ function makeBridges() {
         const pts = []; for (let sd = 0; sd <= L; sd += 0.09) pts.push(at(curve, L, sd, j));
         if (pts.length < 2) continue;
         tubes.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 2, j ? 0.032 : 0.045, 5, false));
-        for (let sd = 0; sd <= L; sd += 0.19) { const q = at(curve, L, sd, j); (j ? ledsWarm : leds).push(q.x, q.y, q.z); }
+        for (let sd = 0; sd <= L; sd += 0.12) { const q = at(curve, L, sd, j); (j ? ledsWarm : leds).push(q.x, q.y, q.z); }
       }
       // struts: short rods from the major helix in to the minor one where they pass each other (at the same angle
       // round the walkway, so they never cross it)
-      for (let sd = 1; sd < L - 0.2; sd += 0.375) {
+      for (let sd = 0.4; sd < L - 0.2; sd += 0.19) {
         const a = at(curve, L, sd, 0), b = at(curve, L, sd - Math.PI / 4.2, 1), d = b.clone().sub(a), len = d.length();
-        const c = new THREE.CylinderGeometry(0.012, 0.012, len, 3); c.translate(0, len / 2, 0);
+        const c = new THREE.CylinderGeometry(0.02, 0.02, len, 4); c.translate(0, len / 2, 0);
         c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); c.translate(a.x, a.y, a.z);
         struts.push(c);
       }
     }
     // steel lit by its own LEDs: in night photos the tubes glow a soft blue-white along the whole span
-    const steel = new THREE.MeshStandardMaterial({ color: '#b9c6d6', metalness: 0.55, roughness: 0.35, emissive: '#6d8db8', emissiveIntensity: 0.85 });
+    const steel = new THREE.MeshStandardMaterial({ color: '#b9c6d6', metalness: 0.55, roughness: 0.35, emissive: '#6d8db8', emissiveIntensity: 0.8 });
     if (tubes.length) g.add(new THREE.Mesh(mergeGeometries(tubes), steel));
     if (struts.length) g.add(new THREE.Mesh(mergeGeometries(struts), steel));
     const pts = (a, color, size) => { const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); return new THREE.Points(hg, new THREE.PointsMaterial({ color, size, transparent: true, opacity: 0.9, depthWrite: false })); };

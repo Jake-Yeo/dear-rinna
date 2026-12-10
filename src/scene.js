@@ -1,6 +1,8 @@
 // Marina Bay at night, seen from the Esplanade side of the bay.
 // Scale: 1 unit = 5 metres. The camera looks south-east across the water at Marina Bay Sands.
 import { gardenLakes } from './lakes.js';
+import { jubileeBridge } from './jubilee.js';
+import { elginBridge } from './elgin.js';
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -450,9 +452,10 @@ function makeDurians() {
         vec3 shade = vec3(.42, .42, .42) * (.85 + .3 * vary), glassC = vec3(.12, .11, .1), steel = vec3(.78, .76, .7);
         vec3 base = mix(mix(glassC, shade, upper), steel, member);
         diffuseColor.rgb = mix(base, vec3(.5, .48, .45), far);
-        float glowK = mix((1. - upper) * (1. - member) * (.75 + .5 * vary) + upper * (1. - member) * .07, .38, far);`)
+        float glowK = mix((1. - upper) * (1. - member) * (.75 + .5 * vary) + upper * (1. - member) * .07, .3, far);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance = vec3(1., .68, .34) * 1.05 * glowK;   // the foyers' warm light, through the glass`);
+        // the foyers' warm light through the glass: brightest round the foot, fading up into the crown, as in photos
+        totalEmissiveRadiance = vec3(1., .68, .34) * 1.05 * glowK * mix(1.0, .12, smoothstep(.1, .7, vMapUv.y));`);
   };
   const g = new THREE.Group();
   // the sunshades: thousands of triangular aluminium spikes standing out from the glass, which is what makes
@@ -496,6 +499,25 @@ function makeDurians() {
           M.compose(p.multiplyScalar(0.995).add(new THREE.Vector3(dx, 0.5, dz)), q, new THREE.Vector3(sz * 1.2, sz * 0.7, sz * 1.2));
           list.push(M.clone());
         }
+      }
+      // LEDs on the fin tips over the crown: red at night in photos, sparse on the shoulders, gone lower down
+      {
+        const pts = [], cols = [], cc = new THREE.Color(), tip = new THREE.Vector3();
+        for (let k = 0; k < rings; k++) {
+          const v = ((k + 0.5) / rings) * Math.PI / 2 * 0.96, h = v / (Math.PI / 2);
+          if (h < 0.28) continue;
+          const circ = 2 * Math.PI * Math.pow(Math.cos(v), 0.78) * (rx + rz) / 2, n = Math.max(6, Math.round(circ / 0.5));
+          for (let i = 0; i < n; i++) {
+            if (Math.random() > Math.min(1, (h - 0.28) * 4)) continue;
+            const u = ((i + (k % 2) * 0.5) / n) * Math.PI * 2;
+            const p = P(u, v), nrm = p.clone().normalize();
+            tip.copy(p).addScaledVector(nrm, 0.28).add(new THREE.Vector3(dx, 0.5, dz));
+            pts.push(tip.x, tip.y, tip.z);
+            cc.set(h > 0.45 ? '#ff2a3c' : '#ff5a40').multiplyScalar(0.8 + Math.random() * 0.5); cols.push(cc.r, cc.g, cc.b);
+          }
+        }
+        const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+        g.add(new THREE.Points(lg, new THREE.PointsMaterial({ size: 0.2, vertexColors: true })));
       }
       const im = new THREE.InstancedMesh(shadeGeo, shadeMat, list.length);
       list.forEach((mm, i) => im.setMatrixAt(i, mm));
@@ -744,6 +766,8 @@ export function createBay(renderer, { pixel = false } = {}) {
   // the landmarks we have models for stand where they really are (from the OpenStreetMap footprints)
   scene.add(artScienceMuseum(), bayfront());
   const flyer = singaporeFlyer(MAP.S); flyer.position.set(landscape.flyer.centre[0], 0, landscape.flyer.centre[1]); flyer.rotation.y = landscape.flyer.angle; scene.add(flyer);
+  scene.add(jubileeBridge());
+  const elgin = elginBridge(); scene.add(elgin.root);
   const durians = makeDurians(); durians.position.set(-65, 0, 146); durians.rotation.y = Math.atan2(-6, 21) - Math.PI; durians.scale.set(0.85, 1, 0.85); scene.add(durians);   // Concert Hall, then the Theatre to its north
 
   // Gardens by the Bay, behind MBS: the Supertree Grove (real trees, real spots) and its garden lights
@@ -796,6 +820,12 @@ export function createBay(renderer, { pixel = false } = {}) {
   const boats = [];
   for (let i = 0; i < 8; i++) boats.push({ curve: BAY_LOOP, len: bayLen, u: i / 8 + 0.03 * Math.sin(i * 7), v: 0.5 + 0.12 * Math.sin(i * 3.1), dir: 1, lane: 0 });
   for (let i = 0; i < 4; i++) boats.push({ curve: RIVER, len: riverLen, u: (i + 0.3) / 4, v: 0.42 + 0.06 * i, dir: 1, lane: 0 });
+  // above Elgin Bridge, between it and Coleman Bridge: a boat working the upper reach (it can't pass under the deck
+  // here, so it turns short of each bridge)
+  const UPPER_PTS = [[-8.6, 264.5], [-9.2, 271], [-9.8, 278], [-10.2, 283]];
+  const UPPER = new THREE.CatmullRomCurve3([...side(UPPER_PTS, -1.0), ...side([...UPPER_PTS].reverse(), -1.0)].map(V3), true, 'centripetal');
+  UPPER.arcLengthDivisions = 200;
+  boats.push({ curve: UPPER, len: UPPER.getLength(), u: 0.62, v: 0.35, dir: 1, lane: 0 });
   const _p = new THREE.Vector3(), _t = new THREE.Vector3();
   boats.forEach((o, i) => { o.mesh = makeBoat(liv[i % liv.length]); o.mesh.name = 'bumboat'; o.mesh.scale.setScalar(0.75); o.phase = i * 1.7; scene.add(o.mesh); });
   const sailBoats = (t, dt) => {
@@ -824,7 +854,7 @@ export function createBay(renderer, { pixel = false } = {}) {
       park.userData.update(t);
       water.material.uniforms.time.value = t;
       flyer.userData.update(t);
-      grove.update(t); lakes.update(t); traffic.update(t, camera);
+      grove.update(t); lakes.update(t); elgin.update(t); traffic.update(t, camera);
       const blink = Math.sin(t * 2.4) > 0.55 ? 1 : 0.08;
       for (const r of city.userData.red) r.material.opacity = blink;
       mbs.userData.av.material.opacity = blink;

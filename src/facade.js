@@ -119,6 +119,13 @@ export function facadeMaterial({ cell = [0.62, 0.8], lit = 0.45, warm = 0.4, kin
         // cool rooms aren't all one white: daylight fluorescent, neutral LED, the green-tinged tube, blue-white panels
         float lk = fh(rid * 2.9 + s + 5.0);
         vec3 coolC = lk < 0.34 ? vec3(0.74, 0.86, 1.0) : lk < 0.58 ? vec3(1.0, 0.95, 0.84) : lk < 0.7 ? vec3(0.7, 1.0, 0.78) : lk < 0.76 ? vec3(0.86, 1.0, 0.6) : lk < 0.83 ? vec3(0.58, 0.95, 1.0) : lk < 0.9 ? vec3(0.64, 0.78, 1.0) : lk < 0.95 ? vec3(1.0, 0.55, 0.85) : vec3(0.76, 0.58, 1.0);
+        ${city ? `// a few towers lit through in one colour, as on the real skyline: a green-lit tower, a pink one, an icy-blue one
+        float bk = vTop - vBase > 14.0 ? fh(vec2(vSeed, 44.0)) : 1.0;   // towers only, not the low blocks
+        if (bk < 0.09) { coolC = vec3(0.4, 1.0, 0.6); warmRoom *= 0.15; }            // green
+        else if (bk < 0.16) { coolC = vec3(1.0, 0.5, 0.82); warmRoom *= 0.2; }      // pink
+        else if (bk < 0.24) { coolC = vec3(0.55, 0.85, 1.0); warmRoom *= 0.25; }    // icy blue
+        else if (bk < 0.31) { warmRoom = 1.0; }                                     // all gold, like UOB Plaza
+        else if (bk < 0.36) { coolC = vec3(0.72, 0.55, 1.0); warmRoom *= 0.2; }     // violet` : ''}
         vec3 c = mix(coolC, vec3(1.0, 0.74, 0.42), warmRoom) * 1.3;
         c *= 0.55 + 0.5 * fh(id * 3.1 + s);
         vec3 cRoom = c;
@@ -174,14 +181,22 @@ ${city ? `
         vec3 shop = (sk < 0.45 ? vec3(1.0, 0.8, 0.52) : sk < 0.62 ? vec3(0.85, 0.92, 1.0) : sk < 0.7 ? vec3(0.5, 0.95, 1.0) : sk < 0.78 ? vec3(1.0, 0.45, 0.8) : sk < 0.85 ? vec3(0.6, 1.0, 0.55) : sk < 0.92 ? vec3(1.0, 0.45, 0.3) : vec3(0.65, 0.6, 1.0)) * (0.7 + 0.6 * fh(vec2(floor(along) * 1.3, vSeed)));
         e = mix(e, 0.6 * shop * shopBay * step(0.3, fh(vec2(floor(along), vSeed * 2.0))), step(yb, 1.35) * step(0.2, fh(vec2(vSeed, 9.0))));
         // a lit crown on some of the towers: white, gold or teal
-        float yt = vTop - vWPos.y, crown = step(16.0, vTop - vBase) * step(0.55, fh(vec2(vSeed, 5.0)));
+        float yt = vTop - vWPos.y, crown = step(16.0, vTop - vBase) * step(0.42, fh(vec2(vSeed, 5.0)));
         float ck = fh(vec2(vSeed, 6.0));
-        vec3 crownC = ck < 0.45 ? vec3(0.95, 0.96, 1.0) : ck < 0.75 ? vec3(1.0, 0.76, 0.4) : vec3(0.4, 0.9, 1.0);
-        e = mix(e, crownC * 0.9, crown * smoothstep(1.7, 1.3, yt) * smoothstep(0.12, 0.3, yt));` : ''}
+        // crowns in the skyline's own colours: white and gold mostly, then teal, green, red, magenta, blue
+        vec3 crownC = ck < 0.32 ? vec3(0.95, 0.96, 1.0) : ck < 0.52 ? vec3(1.0, 0.76, 0.4) : ck < 0.64 ? vec3(0.4, 0.9, 1.0)
+          : ck < 0.76 ? vec3(0.35, 1.0, 0.55) : ck < 0.85 ? vec3(1.0, 0.25, 0.22) : ck < 0.93 ? vec3(1.0, 0.35, 0.85) : vec3(0.45, 0.55, 1.0);
+        e = mix(e, crownC * 0.9, crown * smoothstep(1.7, 1.3, yt) * smoothstep(0.12, 0.3, yt));
+        // a few towers with a bright white line along every floor (as on OUE Bayfront)
+        float bands = step(fh(vec2(vSeed, 41.0)), 0.1) * step(8.0, vTop - vBase);
+        e += vec3(0.8, 0.88, 1.0) * 1.2 * bands * (1.0 - smoothstep(0.03, 0.09, f.y));` : ''}
         // floor slabs and mullions pick up a little light, and the lower floors catch the street lights
         // the wall catches the city's glow, more at the bottom from the street, and is floodlit on some buildings
-        float flood = max(step(0.7, fh(vec2(vSeed, 35.0))), step(0.01, uGlow.r) * 1.2);
-        vec3 wallLight = vec3(0.022, 0.022, 0.028) + vec3(0.1, 0.075, 0.05) * flood * (0.4 + 0.6 * smoothstep(0.0, 0.3, f.y));
+        float flood = max(step(${city ? "0.55" : "0.7"}, fh(vec2(vSeed, 35.0))), step(0.01, uGlow.r) * 1.2);
+        ${city ? `float fk = fh(vec2(vSeed, 36.0));
+        vec3 floodC = uGlow.r > 0.01 || fk < 0.45 ? vec3(0.1, 0.075, 0.05) : fk < 0.6 ? vec3(0.2, 0.04, 0.14) : fk < 0.74 ? vec3(0.1, 0.05, 0.22) : fk < 0.87 ? vec3(0.03, 0.14, 0.18) : vec3(0.05, 0.18, 0.08);`
+          : 'vec3 floodC = vec3(0.1, 0.075, 0.05);'}
+        vec3 wallLight = vec3(0.022, 0.022, 0.028) + floodC * flood * (0.4 + 0.6 * smoothstep(0.0, 0.3, f.y));
         e += wall * wallLight * (1.0 - pane);${maps ? `
         // the street lights wash the lower floors: read the light on the street just in front of this wall, and let
         // it fade with height; built-up spots (narrow streets between big blocks) get less sky and city glow

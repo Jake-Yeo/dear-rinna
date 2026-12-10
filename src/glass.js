@@ -220,6 +220,11 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
                :lk<.95?vec3(.74,.56,1.)         // violet
                :lk<.98?vec3(1.,.66,.62)         // salmon
                :vec3(1.,.42,.32);               // red-orange
+      ${city ? `// as on the real skyline, many towers have a colour of their own: lit through green, pink, icy blue,
+      // all gold, or violet; others are floodlit in a colour, or carry a bright line along every floor
+      float theme=fract(vTint*91.7+.13);
+      vec3 themeC=theme<.10?vec3(.35,1.,.55):theme<.17?vec3(1.,.42,.8):theme<.25?vec3(.5,.85,1.):theme<.32?vec3(1.,.7,.36):theme<.37?vec3(.68,.48,1.):vec3(0.);
+      if(theme<.37) lamp=mix(lamp,themeC,.85);` : ''}
       float lampK=.82+.4*fract(lk*57.31);
       vec3 fixtures=mix(lamp,lamp*chroma,.18)*lampK*1.12;
       fixtures=mix(fixtures,vec3(.95,.93,.9)*mix(vec3(.82,.89,1.),chroma,.74),distant*.5);   // far off the colours blend
@@ -242,6 +247,13 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
           : ''
       }
       totalEmissiveRadiance *= side * interior * (.68+.28*vTint)*(1.-.40*grazing);
+      ${city ? `{
+        float wk=fract(vTint*37.9+.41);
+        vec3 washC=wk<.07?vec3(1.,.25,.7):wk<.13?vec3(.45,.3,1.):wk<.19?vec3(.2,.85,1.):wk<.24?vec3(.3,1.,.45):vec3(0.);
+        totalEmissiveRadiance+=side*washC*(.02+.12*frame)*locality*smoothstep(.5,4.,vStreetHeight);
+        float bands=step(fract(vTint*53.1+.27),.09)*step(5.,vStreetHeight);
+        totalEmissiveRadiance+=side*vec3(.85,.92,1.)*1.5*bands*(1.-smoothstep(.02,.07,abs(floorPos-.08)))*(1.-.6*distant)*locality;
+      }` : ''}
       `,
       );
     if (maps)

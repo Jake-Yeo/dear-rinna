@@ -37,7 +37,7 @@ const PIXEL = QS.has('pixel');   // (the old low-resolution pixel-art renderer, 
 // default; ?smooth shows it without, ?pixels=4 sets the pixel size in screen points (0 = automatic).
 const PIXELATE = QS.has('smooth') || PIXEL ? 0 : -1;
 const PIXEL_PTS = Math.max(0, Math.min(12, Number(QS.get('pixels')) || 0));
-let CAM = QS.get('cam') ? QS.get('cam').split(',').map(Number) : null;   // testing: ?cam=x,y,z,lookX,lookY,lookZ
+let CAM = QS.get('cam') ? QS.get('cam').split(',').map(Number) : null;   // testing: ?cam=x,y,z,lookX,lookY,lookZ[,fov]
 window.__cam = a => { CAM = a; };
 document.documentElement.classList.toggle('pixel', PIXEL);
 document.documentElement.classList.toggle('clean', QS.has('clean'));
@@ -100,6 +100,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
 renderer.toneMappingExposure = 0.95;
 
+let baseFov = 48, fovShift = 0;   // fovShift: a finale view's own lens, relative to the 48° desktop default
 const camera = new THREE.PerspectiveCamera(52, initialSize.w / initialSize.h, 0.5, 3000);
 window.__progress?.(0.36);   // the code is here: building the bay
 const bay = createBay(renderer, { pixel: PIXEL });
@@ -367,7 +368,8 @@ function onResize() {
   if (w === lastW && h === lastH) return;
   lastW = w; lastH = h;
   camera.aspect = w / h;
-  camera.fov = camera.aspect < 1 ? 56 : 48;
+  baseFov = camera.aspect < 1 ? 56 : 48;
+  camera.fov = baseFov + fovShift;
   camera.updateProjectionMatrix();
   renderer.getSize(bufferSize);
   if (w !== bufferSize.x || h !== bufferSize.y) {
@@ -734,7 +736,8 @@ function buildRoutes() {
     [-10, 16, -12], restLook, restLook], 3.5);
   // once home, the finale slowly cycles through postcard views of the bay, and of places she'll remember from
   // growing up; each is framed so the sky (where the fireworks go up) stays in shot, and drifts a little while it's on
-  const view = (a, b, la, lb, place = '') => ({ a: V(...a), b: V(...b), la: V(...la), lb: V(...lb), place });
+  // fov: the lens of the photo the view is framed on: one number, or [start, end] for a slow zoom across the view
+  const view = (a, b, la, lb, place = '', fov = null) => ({ a: V(...a), b: V(...b), la: V(...la), lb: V(...lb), place, fov });
   finViews = [
     { a: restPos.clone(), b: restPos.clone().add(V(0.4, 0.3, -1.2)), la: restLook.clone(), lb: restLook.clone().add(V(0, 1.2, 0)), place: 'Merlion Park' },
     view([31, 44.6, -9.5], [30, 44.8, -9.2], [-30, 40, -3], [-30, 40.3, -2.6], 'The Infinity Pool'),      // along the SkyPark pool, the city beyond its edge
@@ -760,7 +763,10 @@ function buildRoutes() {
     view([10, 2, 232], [12, 2.2, 234], [40, 4, 250], [41, 4.3, 251], 'The Singapore River'),           // along the river at Boat Quay
     view([104, 10, 154], [103, 10.5, 156], [64, 3, 176], [64, 3.5, 177], 'Raffles Place'),             // down the park between the towers
     view([-85, 65, 100], [-80, 66, 96], [-38, 2, 32], [-37, 2, 33], 'Marina Bay from above'),           // high over the lotus, MBS and the Gardens
-    view([-105, 8, 52], [-102, 8.5, 50], [-60, 8, 12], [-58, 8.5, 12], 'The Helix Bridge'),              // the Helix curving towards MBS
+    view([-90, 2.1, 41], [-89.2, 2.2, 40.2], [-28, 15, -10], [-27, 15, -11], 'The Helix Bridge', [74, 68]),   // as in the photo: the Helix sweeping in from the left to MBS, a wide lens
+    view([-11.5, 4, 293], [-11.3, 4, 291.5], [-7, 3.2, 240], [-7, 3.2, 240], 'Elgin Bridge, Boat Quay', [26, 20]),   // the arch in rainbow light, MBS behind, a boat below: a long lens, slowly closing in
+    view([-16, 1.1, 133], [-17, 1.15, 133.6], [-66, 6.5, 152], [-66, 6.5, 152.4], 'The Esplanade and the Jubilee Bridge'),   // from the water, the bridge sweeping in to the durians
+    view([-22, 1.3, 80], [-20.5, 1.3, 80.5], [42, 12, 170], [43, 12, 170], 'The CBD from the bay', [40, 36]),   // the towers in their own colours over the water, the Fullerton below
     view([-40, 9, 168], [-42, 9.5, 166], [-65, 3, 146], [-65, 3.5, 147], 'The Esplanade'),            // close by the durians, their sunshades lit
     { follow: 0, place: 'A bumboat on the bay' },                                                        // out on the water with a bumboat
     view([-30, 64, 200], [-26, 66, 194], [0, 30, -12], [2, 32, -12], 'The whole bay'),                 // from above
@@ -796,7 +802,8 @@ function restPose(T) {
     const b = bay.boats[v.follow].position;
     return { pos: V(b.x - 2.5 + 2 * e, 1.5, b.z - 7.5), look: V(b.x + 1, 1.9, b.z + 10) };
   }
-  return { pos: v.a.clone().lerp(v.b, e), look: v.la.clone().lerp(v.lb, e) };
+  const fov = v.fov == null ? null : Array.isArray(v.fov) ? v.fov[0] + (v.fov[1] - v.fov[0]) * e : v.fov;
+  return { pos: v.a.clone().lerp(v.b, e), look: v.la.clone().lerp(v.lb, e), fov };
 }
 const finCap = document.querySelector('#ch-finale .cap.top'), finEnd = document.querySelector('#ch-finale .cap.end');
 let lastNow = performance.now(), elapsed = 0, nextFw = 0, finaleShown = false;
@@ -825,6 +832,11 @@ function frame() {
     let pose = routePose(ai, p);
     if (id === 'ch-finale' && p >= FIN_REST) { restT += dt; pose = restPose(restT); }
     else if (restT > 0) { if (viewIdx !== 0) { cutFlash = 1; snapCam = true; } restT = 0; viewIdx = 0; cycleFade = 0; }   // scrolled back up mid-cycle: cut back to the flight
+    {   // the lens: a finale view's own, else the default; eased, but cut while the screen is dark between views
+      const want = (CAM && CAM[6]) ? CAM[6] - 48 : pose.fov != null ? pose.fov - 48 : 0;
+      const next = snapCam ? want : fovShift + (want - fovShift) * Math.min(1, dt * 3);
+      if (Math.abs(next - fovShift) > 1e-3) { fovShift = next; camera.fov = baseFov + fovShift; camera.updateProjectionMatrix(); }
+    }
     document.body.classList.toggle('scrolled', scrollY > 30);
     // the greeting fades as the flight begins
     $('ch-intro').querySelector('.title').style.opacity = id === 'ch-intro' ? String(1 - smooth(0.06, 0.18, p)) : '0';
