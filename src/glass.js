@@ -208,7 +208,18 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
       float groupW=3.+floor(fract(vTint*17.3+faceFamily*.3)*4.);
       vec2 suiteId=vec2(floor(bays.x/groupW),floor(bays.y))+vec2(vTint*91.,faceFamily*17.);
       float lk=fract(sin(dot(suiteId,vec2(12.9898,78.233)))*43758.5453);
-      vec3 lamp=lk<.32?vec3(.76,.9,1.):lk<.54?vec3(1.,.95,.84):lk<.75?vec3(1.,.74,.44):lk<.87?vec3(.7,1.,.8):lk<.95?vec3(.62,.8,1.):vec3(1.,.6,.3);
+      vec3 lamp=lk<.25?vec3(.76,.9,1.)          // cool-white office panels (the commonest)
+               :lk<.42?vec3(1.,.95,.84)         // neutral LED
+               :lk<.56?vec3(1.,.74,.44)         // warm downlights
+               :lk<.66?vec3(.68,1.,.78)         // fluorescent tubes, green on camera
+               :lk<.72?vec3(.86,1.,.58)         // older tubes, yellow-green
+               :lk<.78?vec3(.55,.95,1.)         // teal-cyan
+               :lk<.84?vec3(.6,.76,1.)          // blue-white LED
+               :lk<.88?vec3(1.,.6,.3)           // amber
+               :lk<.92?vec3(1.,.52,.86)         // magenta / pink accent lighting
+               :lk<.95?vec3(.74,.56,1.)         // violet
+               :lk<.98?vec3(1.,.66,.62)         // salmon
+               :vec3(1.,.42,.32);               // red-orange
       float lampK=.82+.4*fract(lk*57.31);
       vec3 fixtures=mix(lamp,lamp*chroma,.18)*lampK*1.12;
       fixtures=mix(fixtures,vec3(.95,.93,.9)*mix(vec3(.82,.89,1.),chroma,.74),distant*.5);   // far off the colours blend
@@ -224,7 +235,10 @@ export function curtainWall({ kind, cell, lit, warm, intensity, city, maps }) {
         city
           ? `float lobby = (1.-smoothstep(0.91,1.06,vStreetHeight))*smoothstep(.04,.14,vStreetHeight);
       vec3 entrance=texture2D(suites,vec2(uv.x*1.30+.21, vStreetHeight/1.1/${FLOORS}. + floor(vTint*${FLOORS}.)/${FLOORS}.)).rgb;
-      interior=mix(interior,entrance*vec3(1.26,1.03,.81)+vec3(.027,.021,.015),lobby);`
+      // the street level is the most colourful part of a tower: lobbies, shops, cafes and their signs
+      float rk=fract(sin(dot(vec2(floor(uv.x*${BAYS}./3.),vTint*53.),vec2(12.9898,78.233)))*43758.5453);
+      vec3 retail=rk<.4?vec3(1.26,1.03,.81):rk<.58?vec3(1.05,1.1,1.15):rk<.68?vec3(.7,1.15,1.25):rk<.76?vec3(1.3,.7,1.05):rk<.83?vec3(.85,1.25,.8):rk<.9?vec3(1.35,.62,.45):rk<.95?vec3(.75,.8,1.35):vec3(1.35,1.15,.55);
+      interior=mix(interior,entrance*retail+vec3(.027,.021,.015),lobby);`
           : ''
       }
       totalEmissiveRadiance *= side * interior * (.68+.28*vTint)*(1.-.40*grazing);

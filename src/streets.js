@@ -135,7 +135,9 @@ export function streetNetwork() {
   const lamps = [],
     used = new Map();
   for (const s of segments) {
-    if (s.cls > 2 || Math.max(s.ay, s.by) > 0.9) continue;
+    // (minor roads have none, except St Andrew's Road along the Padang, lit in front of City Hall and the Supreme Court)
+    const civicFront = s.cls === 3 && Math.min(s.ax, s.ax + s.dx) > -82 && Math.max(s.ax, s.ax + s.dx) < -26 && Math.min(s.az, s.az + s.dz) > 211 && Math.max(s.az, s.az + s.dz) < 218;
+    if ((s.cls > 2 && !civicFront) || Math.max(s.ay, s.by) > 0.9) continue;
     const spacing = s.cls === 0 ? 7.2 : 5.8;
     for (let at = Math.ceil((s.run + 0.005) / spacing) * spacing - s.run; at < s.len; at += spacing) {
       const t = at / s.len,

@@ -242,6 +242,21 @@ export function groundMaterial() {
         }
         return s;
       }
+      // light thrown back off the floodlit facades of City Hall and the Supreme Court onto the road, pavement and
+      // the edge of the Padang in front: each facade is a tall warm wall of light, and the ground in front gets
+      // the share of the sky that wall fills (bright at its foot, fading over a few storeys' distance)
+      float facadeSpill(vec2 p, vec2 a, vec2 b, float hgt) {
+        vec2 ab = b - a; float L = length(ab); vec2 t = ab / L, n = vec2(t.y, -t.x);
+        float u = dot(p - a, t), d = dot(p - a, n);
+        if (d < 0.) return 0.;
+        float along = smoothstep(-2.5, 1.5, u) * smoothstep(-2.5, 1.5, L - u);
+        return along * (1. - d / sqrt(d * d + hgt * hgt));
+      }
+      vec3 civicSpill(vec2 p, float reach) {
+        if (p.x < -90. || p.x > -20. || p.y < 180. || p.y > 224.) return vec3(0.);
+        float s = facadeSpill(p, vec2(-70.9, 217.7), vec2(-46.0, 220.3), 3.6 * reach) + facadeSpill(p, vec2(-46.0, 220.3), vec2(-35.7, 221.3), 4.2 * reach);
+        return vec3(1., .8, .56) * s;
+      }
       varying vec3 vW;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
       float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
@@ -258,12 +273,14 @@ export function groundMaterial() {
         vec3 cw = max(fwidth(cover), vec3(1e-4));
         vec3 cut = clamp((cover - .5) / cw * .75 + .5, 0., 1.) * inside;
         vec3 pools = inside > 0. ? lampPools(vW.xz) : vec3(0.);
-        vec3 lamp = texture2D(lampMap, uv).rgb + pools * .12;   // (roads, kerbs and grass are dark: a pool lifts them less)
+        vec3 spill = civicSpill(vW.xz, 1.);
+        vec3 spillFar = civicSpill(vW.xz, 3.2);   // the glow carried out across the lawn
+        vec3 lamp = texture2D(lampMap, uv).rgb + pools * .12 + spill * .07;   // (roads, kerbs and grass are dark: a pool lifts them less)
         col = mix(col, vec3(.0068, .0068, .0083) + lamp, cut.g);    // kerb
         col = mix(col, vec3(.0034, .0034, .0040) + lamp, cut.b);    // asphalt
         // grass: in night photos a lawn reads as dark green, not black (moonlight and the city's glow), and a lamp's
         // pool shows clearly on it
-        col = mix(col, vec3(.0135, .027, .012) + (lamp + pools * .3) * vec3(.95, 1.05, .8), cut.r);    // grass
+        col = mix(col, vec3(.0135, .027, .012) + (lamp + pools * .3 + spillFar * .05) * vec3(.95, 1.05, .8), cut.r);    // grass
         // the moon's shadows: buildings and trees darken the ground behind them (the lamp pools still glow)
         float lum = dot(col, vec3(0.3, 0.55, 0.15));
         float sh = getShadowMask();
@@ -304,7 +321,7 @@ export function groundMaterial() {
         float jointK = mix(mix(.42, 1., smoothstep(0., 1.4, min(ln.x, ln.y))), .86, tiny);
         vec3 granite = vec3(.36, .34, .31) * tone * (.7 + .45 * tile.g) * jointK;
         float contact = clamp(dot(painted, vec3(.3, .55, .15)) / .0058, .3, 1.15);   // darker into the corners by buildings
-        vec3 paved = granite * (vec3(.016, .018, .024) * contact * mix(.55, 1., sh) + pools * .75 + texture2D(lampMap, uv).rgb);
+        vec3 paved = granite * (vec3(.016, .018, .024) * contact * mix(.55, 1., sh) + pools * .75 + texture2D(lampMap, uv).rgb + spill * .32);
         col = mix(col, paved, hard);
         gl_FragColor = vec4(col, 1.);
         #include <fog_fragment>
