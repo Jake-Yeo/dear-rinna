@@ -177,6 +177,14 @@ html.clean #story, html.clean .dots, html.clean #gate { display: none !important
 .fin-place { position: absolute; left: 0; right: 0; bottom: calc(118px + var(--safe-b)); margin: 0; text-align: center; opacity: 0;
   font: italic 500 22px/1.2 var(--serif); color: var(--gold); text-shadow: 0 2px 14px rgba(0, 0, 0, .9), 0 0 4px rgba(0, 0, 0, .8); pointer-events: none; }
 
+/* the finale's postcard views: skip to the next one */
+.fin-next { position: absolute; right: calc(16px + var(--safe-r, 0px)); bottom: calc(118px + var(--safe-b)); height: 38px; padding: 0 16px; border-radius: 99px;
+  font-weight: 600; font-size: 14px; color: var(--ink); background: rgba(8, 10, 26, .72); border: 1px solid rgba(232, 196, 138, .55);
+  opacity: 0; pointer-events: none; transition: opacity .5s; }
+.fin-next.on { opacity: 1; pointer-events: auto; }
+.fin-place { padding: 0 140px; }
+@media (max-width: 600px) { .fin-place { padding: 0 16px; bottom: calc(166px + var(--safe-b)); } }
+
 /* sound on/off */
 .sound-tap { position: fixed; z-index: 30; top: calc(12px + var(--safe-t)); right: 58px; height: 38px; padding: 0 16px; border-radius: 99px; font-weight: 600; font-size: 14px;
   color: var(--ink); background: rgba(8, 10, 26, .82); border: 1px solid rgba(232, 196, 138, .6); animation: fadeIn .5s ease both; }

@@ -321,6 +321,7 @@ const grade = new ShaderPass({
 composer.addPass(grade);
 const pixelArt = PIXELATE ? new PixelArtPass() : null;
 if (pixelArt) composer.addPass(pixelArt);
+if (pixelArt) { if (QS.has('pxb')) pixelArt.shade.material.uniforms.gain.value = +QS.get('pxb'); if (QS.has('pxc')) pixelArt.shade.material.uniforms.contrast.value = +QS.get('pxc'); }   // ?pxb= ?pxc= for testing
 
 // ---------- photos ----------
 let manifest = sampleManifest();
@@ -444,6 +445,13 @@ function checkSound(dt) {
 soundTap.addEventListener('click', () => { wakeAudio(); soundTap.hidden = true; stuckFor = 0; });
 for (const t of ['touchend', 'pointerup', 'click', 'keydown']) addEventListener(t, wakeAudio, { capture: true, passive: true });
 $('replayBtn').addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
+// skip to the next postcard view: jump to the start of this view's fade to dark, so it still dips and cuts softly
+const finNext = $('finNext');
+finNext.addEventListener('click', () => {
+  if (!finViews) return;
+  const s = restT % VIEW_S;
+  if (s < VIEW_S - DIP_S) restT += VIEW_S - DIP_S - s;
+});
 
 // ---------- taps on the bay (the story layer sits on top, so we raycast from its clicks) ----------
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -738,6 +746,15 @@ function buildRoutes() {
     view([165.4, 11, 173.8], [167, 12, 172.5], [146.3, 4, 162.8], [146.3, 4.5, 162.8], 'Lau Pa Sat'),
     view([-54.3, 7, 190.5], [-56, 7.5, 194], [-48, 6, 226], [-49, 6.5, 226], 'The Padang'),
     view([-35.5, 42.9, -11.8], [-36.2, 43, -11.4], [-200, 22, 400], [-215, 22, 392], 'The SkyPark, looking out over the island'),
+    // the city: the CBD at night from around the bay, from the water, from the street and from above
+    view([0, 52, -35], [-3, 52.5, -33], [-30, 15, 80], [-28, 15, 82]),                                 // from behind the SkyPark: the deck, the lotus, the CBD
+    view([-55, 46, -20], [-52, 46.5, -17], [-30, 8, 50], [-29, 8, 52]),                                // over the ArtScience lotus to the Esplanade and the city
+    view([-20, 8, 60], [-17, 8.5, 63], [60, 25, 160], [62, 25, 160]),                                  // the CBD across the bay
+    view([20, 1.5, 115], [23, 1.7, 117], [80, 15, 170], [81, 16, 170]),                                // low on the water by the Fullerton
+    view([-30, 5, 150], [-28, 5.5, 147], [60, 20, 150], [60, 21, 153]),                                // Fullerton and the towers, the traffic on the bridge
+    view([40, 6, 40], [42, 6.5, 43], [90, 20, 150], [91, 21, 152]),                                    // the skyline from Marina South
+    view([10, 2, 232], [12, 2.2, 234], [40, 4, 250], [41, 4.3, 251]),                                  // along the river at Boat Quay
+    view([100, 60, 120], [104, 60, 122], [150, 0, 200], [152, 0, 201], 'Raffles Place'),               // down among the towers
     view([-30, 64, 200], [-26, 66, 194], [0, 30, -12], [2, 32, -12]),                                 // the whole bay from above
   ];
   routes = [
@@ -843,6 +860,7 @@ function frame() {
     const place = id === 'ch-finale' && p >= FIN_REST ? finViews[viewIdx]?.place || '' : '';
     if (place && finPlace.textContent !== place) finPlace.textContent = place;
     finPlace.style.opacity = place ? (1 - cycleFade).toFixed(3) : '0';
+    finNext.classList.toggle('on', id === 'ch-finale' && p >= FIN_REST);
     if (id !== 'ch-memories') $('memCap').style.opacity = '0';
     if (id === 'ch-finale') {
       if (!finaleShown) { finaleShown = true; nextFw = 0.8; }
@@ -875,9 +893,9 @@ function frame() {
 
   grade.uniforms.aspect.value = camera.aspect;
   if (pixelArt) {
-    // about 140 big pixels across the short side of the screen (3 points each on a phone, 6 on a laptop)
-    const pts = PIXEL_PTS || Math.max(2, Math.round(Math.min(innerWidth, innerHeight) / 140));
-    const b = Math.max(2, Math.round(pts * renderer.getPixelRatio()));
+    // about 240 big pixels across the short side of the screen, whatever the device
+    const b = PIXEL_PTS ? Math.max(2, Math.round(PIXEL_PTS * renderer.getPixelRatio()))
+      : Math.max(2, Math.round(Math.min(innerWidth, innerHeight) * renderer.getPixelRatio() / 240));
     if (b !== pixelArt.block) pixelArt.setBlock(b);
   }
   if (gallery && gallery.visible) gallery.update(t, camera, memFocus);

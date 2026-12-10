@@ -152,6 +152,11 @@ function paint() {
         if ((seed*13+j*7+k*19)%11<4) continue;
         const t=(k+.5)/count;
         wallGlow(ax+(bx-ax)*t,az+(bz-az)*t,1.3,tint,.14);
+        // and out across the pavement in front: a lit lobby or shopfront throws a soft fan of light a few metres
+        // onto the paving, which is most of what lights a CBD street at night
+        const nx=-(bz-az)/len, nz=(bx-ax)/len;
+        glow(ax+(bx-ax)*t+nx*.9,az+(bz-az)*t+nz*.9,2.6,tint,.26);
+        glow(ax+(bx-ax)*t-nx*.9,az+(bz-az)*t-nz*.9,2.6,tint,.26);
       }
     }
   }
@@ -226,7 +231,7 @@ export function groundMaterial() {
       #include <shadowmap_pars_fragment>
       #include <shadowmask_pars_fragment>
       ${pointIrradiance}
-      uniform sampler2D map, scans, districts, edges, lampMap, lampGrid; uniform vec3 region;
+      uniform sampler2D map, scans, districts, edges, lampMap, lampGrid, density; uniform vec3 region;
       // the pools of light under the street and promenade lamps, worked out exactly: each lamp lights the ground
       // in proportion to cos(angle)/distance², so a tight bright pool under it fading smoothly out
       vec3 lampPools(vec2 p) {
@@ -275,12 +280,15 @@ export function groundMaterial() {
         vec3 pools = inside > 0. ? lampPools(vW.xz) : vec3(0.);
         vec3 spill = civicSpill(vW.xz, 1.);
         vec3 spillFar = civicSpill(vW.xz, 3.2);   // the glow carried out across the lawn
-        vec3 lamp = texture2D(lampMap, uv).rgb + pools * .12 + spill * .07;   // (roads, kerbs and grass are dark: a pool lifts them less)
+        // among the towers the ground is never dark: hundreds of lit floors above throw light down into every
+        // plaza, lawn and street (strongest where it's most built up; the map is blurred, so it fades smoothly)
+        float built = smoothstep(.1, .7, texture2D(density, uv).r) * inside;
+        vec3 lamp = texture2D(lampMap, uv).rgb + pools * .12 + spill * .07 + vec3(.024, .022, .019) * built;   // (roads, kerbs and grass are dark: a pool lifts them less)
         col = mix(col, vec3(.0068, .0068, .0083) + lamp, cut.g);    // kerb
         col = mix(col, vec3(.0034, .0034, .0040) + lamp, cut.b);    // asphalt
         // grass: in night photos a lawn reads as dark green, not black (moonlight and the city's glow), and a lamp's
         // pool shows clearly on it
-        col = mix(col, vec3(.0135, .027, .012) + (lamp + pools * .3 + spillFar * .05) * vec3(.95, 1.05, .8), cut.r);    // grass
+        col = mix(col, vec3(.0135, .027, .012) + (lamp + pools * .3 + spillFar * .05 + vec3(.012, .012, .01) * built) * vec3(.95, 1.05, .8), cut.r);    // grass
         // the moon's shadows: buildings and trees darken the ground behind them (the lamp pools still glow)
         float lum = dot(col, vec3(0.3, 0.55, 0.15));
         float sh = getShadowMask();
@@ -321,7 +329,8 @@ export function groundMaterial() {
         float jointK = mix(mix(.42, 1., smoothstep(0., 1.4, min(ln.x, ln.y))), .86, tiny);
         vec3 granite = vec3(.36, .34, .31) * tone * (.7 + .45 * tile.g) * jointK;
         float contact = clamp(dot(painted, vec3(.3, .55, .15)) / .0058, .3, 1.15);   // darker into the corners by buildings
-        vec3 paved = granite * (vec3(.016, .018, .024) * contact * mix(.55, 1., sh) + pools * .75 + texture2D(lampMap, uv).rgb + spill * .32);
+        vec3 cityBounce = vec3(.13, .12, .105) * built;
+        vec3 paved = granite * (vec3(.016, .018, .024) * contact * mix(.55, 1., sh) + pools * .75 + texture2D(lampMap, uv).rgb + spill * .32 + cityBounce);
         col = mix(col, paved, hard);
         gl_FragColor = vec4(col, 1.);
         #include <fog_fragment>
@@ -334,8 +343,8 @@ export function groundMaterial() {
   districts.colorSpace = THREE.SRGBColorSpace;
   m.uniforms.districts = {value:districts};
   m.uniforms.scans = { value: surfaceTexture('ground-scans') };
-  m.uniforms.edges = { value: null }; m.uniforms.lampMap = { value: null }; m.uniforms.lampGrid = { value: null };
-  m.onBeforeRender = () => { if (!m.uniforms.edges.value && EDGES) { m.uniforms.edges.value = EDGES; m.uniforms.lampMap.value = GROUND_LIGHT; m.uniforms.lampGrid.value = LAMPS; } };
+  m.uniforms.edges = { value: null }; m.uniforms.lampMap = { value: null }; m.uniforms.lampGrid = { value: null }; m.uniforms.density = { value: null };
+  m.onBeforeRender = () => { if (!m.uniforms.edges.value && EDGES) { m.uniforms.edges.value = EDGES; m.uniforms.lampMap.value = GROUND_LIGHT; m.uniforms.lampGrid.value = LAMPS; m.uniforms.density.value = DENSITY; } };
   m.userData.shadows = true;
   return m;
 }

@@ -42,10 +42,10 @@ export class PixelArtPass extends Pass {
     this.grid = new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: false });
     this.shade = new FullScreenQuad(new THREE.ShaderMaterial({
       defines: { PALN: HEX.length },
-      uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, block: { value: 4 }, palRGB: { value: srgb }, palLab: { value: lab } },
+      uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, block: { value: 4 }, gain: { value: 1.5 }, contrast: { value: 1.3 }, palRGB: { value: srgb }, palLab: { value: lab } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
       fragmentShader: `
-        uniform sampler2D tDiffuse; uniform vec2 res; uniform float block; uniform vec3 palRGB[PALN]; uniform vec3 palLab[PALN];
+        uniform sampler2D tDiffuse; uniform vec2 res; uniform float block; uniform float gain; uniform float contrast; uniform vec3 palRGB[PALN]; uniform vec3 palLab[PALN];
         float bayer2(vec2 a){ a = floor(a); return fract(a.x / 2. + a.y * a.y * .75); }
         float bayer4(vec2 a){ return bayer2(.5 * a) * .25 + bayer2(a); }
         vec3 toLab(vec3 c){
@@ -64,6 +64,11 @@ export class PixelArtPass extends Pass {
             sum += t * w; wsum += w;
           }
           vec3 c = sum / wsum;
+          // brightness, then contrast about a dim mid-tone (night scene): lights and lit stone lift, the sky
+          // and shadows stay deep
+          c = c * gain;
+          c = max(.16 + (c - .16) * contrast, c * .55);
+          c = c / (1. + max(c - 1., 0.) * .6);
           // pixel art is bolder than a photo: a little more colour and contrast before choosing from the palette
           float lc = dot(c, vec3(.3, .55, .15));
           c = clamp(mix(vec3(lc), c, 1.25), 0., 1.);

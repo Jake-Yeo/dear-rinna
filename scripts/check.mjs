@@ -18,6 +18,15 @@ const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/M
 // [name, camera [x,y,z, lookX,lookY,lookZ]]: the finale's stops first, then the problem spots
 const VIEWS = [
   ['merlion', [-8.4, 1.25, 141.6, -19, 2.2, 119]],
+  ['city-skypark-behind', [0, 52, -35, -30, 15, 80]],
+  ['city-over-lotus', [-55, 46, -20, -30, 8, 50]],
+  ['city-across-bay', [-20, 8, 60, 60, 25, 160]],
+  ['city-fullerton-water', [20, 1.5, 115, 80, 15, 170]],
+  ['city-fullerton-bridge', [-30, 5, 150, 60, 20, 150]],
+  ['city-marina-south', [40, 6, 40, 90, 20, 150]],
+  ['city-boat-quay-river', [10, 2, 232, 40, 4, 250]],
+  ['city-raffles-place', [100, 60, 120, 150, 0, 200]],
+  ['cbd-plaza', [60, 4, 150, 110, 6, 190]],
   ['supertrees', [-1.3, 6.3, -103, 5.7, 12, -64]],
   ['supertrees-close', [3, 2.5, -98, 4, 5, -90]],
   ['artscience-lotus', [-52.5, 5, 60, 0, 22, -12]],
