@@ -6,6 +6,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { PixelArtPass } from './pixelart.js';
 import content from '../content.js';
 import { createBay } from './scene.js';
 import { createFireworks } from './fireworks.js';
@@ -31,10 +32,11 @@ THREE.BufferAttribute.prototype.onUploadCallback = function () { this.__onGpu = 
 // a reload always starts from the opening, not wherever the browser last left the page
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 if (!QS.get('ch')) scrollTo(0, 0);
-const PIXEL = QS.has('pixel');
-// ?pixels (or ?pixels=4): the full-quality scene, then drawn in big square pixels at the very end, just to compare
-// the look. Nothing else changes. The number is the size of a pixel in screen points (default 3).
-const PIXELATE = QS.has('pixels') ? Math.max(2, Math.min(12, Number(QS.get('pixels')) || 3)) : 0;   // smooth, semi-realistic by default; ?pixel=1 brings back the pixel-art look
+const PIXEL = QS.has('pixel');   // (the old low-resolution pixel-art renderer, kept for reference: ?pixel=1)
+// The look: the full-quality scene, drawn at the very end in big square pixels (a pixel-art screen). On by
+// default; ?smooth shows it without, ?pixels=4 sets the pixel size in screen points (0 = automatic).
+const PIXELATE = QS.has('smooth') || PIXEL ? 0 : -1;
+const PIXEL_PTS = Math.max(0, Math.min(12, Number(QS.get('pixels')) || 0));
 let CAM = QS.get('cam') ? QS.get('cam').split(',').map(Number) : null;   // testing: ?cam=x,y,z,lookX,lookY,lookZ
 window.__cam = a => { CAM = a; };
 document.documentElement.classList.toggle('pixel', PIXEL);
@@ -282,27 +284,44 @@ const grade = new ShaderPass({
     }
     void main(){
       vec3 c;
+      vec2 sUv = vUv;
       if (block > 0.) {
-        // one colour per big pixel: the average of four points inside it, so it holds steady as the camera moves
+        // One colour per big pixel, from a 4×4 grid of samples across it. Brighter samples count for more, so a
+        // lit window or a lamp keeps its own vivid pixel instead of being greyed into the dark around it, the way
+        // a pixel artist picks the colour that matters in each square. Steady as the camera moves.
         vec2 cellP = floor(gl_FragCoord.xy / block) * block;
-        vec2 q = vec2(block * .25);
-        c = (texture2D(tDiffuse, (cellP + vec2(q.x, q.y)) / res).rgb + texture2D(tDiffuse, (cellP + vec2(3. * q.x, q.y)) / res).rgb
-           + texture2D(tDiffuse, (cellP + vec2(q.x, 3. * q.y)) / res).rgb + texture2D(tDiffuse, (cellP + vec2(3. * q.x, 3. * q.y)) / res).rgb) * .25;
-        // a little ordered dither and a gentle step in tone, as on a pixel-art screen (colours themselves unchanged)
-        c += (bayer4(floor(gl_FragCoord.xy / block)) - .5) / 48.;
-        c = floor(c * 48. + .5) / 48.;
+        vec3 sum = vec3(0.); float wsum = 0.;
+        for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+          vec3 t = texture2D(tDiffuse, (cellP + (vec2(float(i), float(j)) + .5) * block * .25) / res).rgb;
+          float w = .25 + dot(t, vec3(.3, .55, .15)) * 3.;
+          w *= w; sum += t * w; wsum += w;
+        }
+        c = sum / wsum;
+        sUv = (cellP + block * .5) / res;   // the grading and vignette step with the pixels too
       } else c = texture2D(tDiffuse, vUv).rgb;
       float l = dot(c, vec3(0.299,0.587,0.114));
       c = mix(c, c*vec3(0.90,1.0,1.10), smoothstep(0.3,0.0,l)*0.6);
       c = mix(c, c*vec3(1.06,1.0,0.90), smoothstep(0.35,0.9,l)*0.45);
-      vec2 d = (vUv-0.5)*vec2(aspect,1.);
+      vec2 d = (sUv-0.5)*vec2(aspect,1.);
       c *= 1.0 - smoothstep(0.35, 1.05, length(d))*0.55;
       if (pixelMode > 0.5) { c += (bayer4(gl_FragCoord.xy) - 0.5) * 0.045; c = nearest(clamp(c, 0., 1.)); }
+      if (block > 0.) {
+        // pixel-art colour: a touch more saturated and punchy, then a limited set of tones per channel with a
+        // 4×4 ordered dither between them (the dither pattern sits on the big pixels, like a sprite's shading)
+        float lc = dot(c, vec3(.3, .55, .15));
+        c = max(mix(vec3(lc), c, 1.18), 0.);
+        c = c * c * (3.0 - 2.0 * c) * .18 + c * .82;
+        float levels = 18.;
+        c += (bayer4(floor(gl_FragCoord.xy / block)) - .5) / levels;
+        c = floor(clamp(c, 0., 1.) * levels + .5) / levels;
+      }
 
       gl_FragColor = vec4(c,1.);
     }`,
 });
 composer.addPass(grade);
+const pixelArt = PIXELATE ? new PixelArtPass() : null;
+if (pixelArt) composer.addPass(pixelArt);
 
 // ---------- photos ----------
 let manifest = sampleManifest();
@@ -856,7 +875,12 @@ function frame() {
   field.update(t, camera, renderer);
 
   grade.uniforms.aspect.value = camera.aspect;
-  if (PIXELATE) { renderer.getDrawingBufferSize(grade.uniforms.res.value); grade.uniforms.block.value = Math.round(PIXELATE * renderer.getPixelRatio()); }
+  if (pixelArt) {
+    // about 140 big pixels across the short side of the screen (3 points each on a phone, 6 on a laptop)
+    const pts = PIXEL_PTS || Math.max(2, Math.round(Math.min(innerWidth, innerHeight) / 140));
+    const b = Math.max(2, Math.round(pts * renderer.getPixelRatio()));
+    if (b !== pixelArt.block) pixelArt.setBlock(b);
+  }
   if (gallery && gallery.visible) gallery.update(t, camera, memFocus);
   composer.render();
   if (gallery) gallery.render(camera);
