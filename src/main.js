@@ -972,6 +972,7 @@ function frame() {
         $('memCap').style.opacity = String(smooth(-0.5, -0.1, f) * (1 - smooth(gallery.count - 0.5, gallery.count - 0.1, f)));
       }
     }
+    if (ai < chapters.findIndex(c => c.id === 'ch-layers')) kuehValue = 0;   // above the kueh: it's whole (a rebuilt one starts so)
     if (id === 'ch-memories' && p > 0.5 && !kuehSized) { kuehSized = true; getKueh(); sizeKueh(); }   // (built during the warm-up; sized here, once its card is laid out)
     if (id === 'ch-layers' || (id === 'ch-memories' && p > 0.9)) { const k = getKueh(); if (k && !kuehSized) { kuehSized = true; sizeKueh(); } if (k) { try { k.update(dt, t); } catch (e) { kuehFailed = true; kueh = null; console.error(e); } } }
     if (id === 'ch-lanterns') $('lanHint').style.opacity = String(1 - smooth(0.22, 0.32, p));   // once we're looking up, there's no water to tap

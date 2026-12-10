@@ -328,6 +328,13 @@ export function createKueh(canvas, { peelable = 5, top = [] } = {}) {
       // arriving from further down the page (all the notes already read): skip straight to where she is, rather
       // than whipping every layer off one after another in a blur
       if (target - t > 2.5) t = Math.floor(target);
+      // and back from far below (a jump up the page, or a kueh rebuilt after she'd read it all): every layer back
+      // in place, exactly as made, rather than rewinding them all at once
+      else if (t - target > 2.5) {
+        t = Math.floor(target);
+        for (const ly of layers) { ly.dirty = true; reset(ly); ly.mesh.position.x = 0; ly.mesh.scale.y = 1; }
+        setup(Math.max(0, Math.min(peelable - 1, Math.floor(t)))); wasBack = false; acc = 0;
+      }
       t += (target - t) * (1 - Math.exp(-dt * 5));
       const active = Math.max(0, Math.min(peelable - 1, Math.floor(t)));
       if (active !== A) setup(active);
