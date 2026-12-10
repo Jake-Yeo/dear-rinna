@@ -3,6 +3,7 @@
 import { gardenLakes } from './lakes.js';
 import { jubileeBridge } from './jubilee.js';
 import { elginBridge } from './elgin.js';
+import { spectra } from './spectra.js';
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -764,7 +765,8 @@ export function createBay(renderer, { pixel = false } = {}) {
   const water = makeWater(renderer); scene.add(water);
   const mbs = buildMBS({ WS }); scene.add(mbs);
   // the landmarks we have models for stand where they really are (from the OpenStreetMap footprints)
-  scene.add(artScienceMuseum(), bayfront());
+  const museum = artScienceMuseum(); scene.add(museum, bayfront());
+  const show = spectra(museum); scene.add(show.root);
   const flyer = singaporeFlyer(MAP.S); flyer.position.set(landscape.flyer.centre[0], 0, landscape.flyer.centre[1]); flyer.rotation.y = landscape.flyer.angle; scene.add(flyer);
   scene.add(jubileeBridge());
   const elgin = elginBridge(); scene.add(elgin.root);
@@ -854,7 +856,7 @@ export function createBay(renderer, { pixel = false } = {}) {
       park.userData.update(t);
       water.material.uniforms.time.value = t;
       flyer.userData.update(t);
-      grove.update(t); lakes.update(t); elgin.update(t); traffic.update(t, camera);
+      grove.update(t); lakes.update(t); elgin.update(t); show.update(t); traffic.update(t, camera);
       const blink = Math.sin(t * 2.4) > 0.55 ? 1 : 0.08;
       for (const r of city.userData.red) r.material.opacity = blink;
       mbs.userData.av.material.opacity = blink;

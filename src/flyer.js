@@ -54,6 +54,17 @@ export function singaporeFlyer(scale) {
   function batch(parent, parts, mat) {
     parent.add(new THREE.Mesh(mergeGeometries(parts), mat));
   }
+  const spokeU = { uTime: { value: 0 }, uCol: { value: new THREE.Color('#b4bce8') }, uR: { value: radius } };
+  const spokeMat = new THREE.ShaderMaterial({
+    uniforms: spokeU, transparent: true, depthWrite: false,
+    vertexShader: 'varying float vR; void main(){ vR = length(position.xy); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: `uniform float uTime, uR; uniform vec3 uCol; varying float vR;
+      void main(){
+        float front = fract(uTime / 7.) * 1.3 - .15, r = vR / uR;
+        float pulse = exp(-pow((r - front) / .07, 2.));
+        gl_FragColor = vec4(mix(vec3(.71, .74, .91), uCol * 1.6, pulse), .32 + .5 * pulse);
+      }`,
+  });
   const rim = [],
     lamps = [],
     cables = [];
@@ -84,12 +95,9 @@ export function singaporeFlyer(scale) {
   rotor.add(
     new THREE.LineSegments(
       new THREE.BufferGeometry().setFromPoints(cables),
-      new THREE.LineBasicMaterial({
-        color: '#b4bce8',
-        transparent: true,
-        opacity: 0.32,   // the spokes catch the rim's light: a fine fan, visible in photos
-        depthWrite: false,
-      }),
+      // the spokes catch the rim's light: a fine fan, visible in photos; their LEDs carry a soft pulse of the
+      // rim's colour out from the hub to the rim every few seconds (the light show)
+      spokeMat,
     ),
   );
   const hub = new THREE.CylinderGeometry(0.56, 0.56, 4.8, 32).rotateX(Math.PI / 2);
@@ -215,14 +223,18 @@ export function singaporeFlyer(scale) {
   batch(g,fascia,metal('#aa9e88','#705d42',.31));
   batch(g,fixtures,metal('#f2c38e','#ffe0a4',1.2));
   const transform = new THREE.Matrix4();
+  const RIM = ['#dcd8ff', '#ff4ad0', '#7a5aff', '#2ad8ff', '#a07aff', '#e4f0ff'].map(c => new THREE.Color(c)), _c = new THREE.Color();
   g.userData.update = (t) => {
     const angle = (t * tau) / 1800;
     rotor.rotation.z = angle;
-    // the colour show: a slow cycle between white, ice blue and violet
-    const k = (Math.sin(t * 0.07) + 1) / 2, v = (Math.sin(t * 0.07 + 2.1) + 1) / 2;
-    blue.color.setRGB(0.75 + 0.2 * v, 0.8 + 0.1 * k - 0.25 * v, 1.1);
-    ledMat.color.setRGB(1.6 + 0.8 * v, 1.9 + 0.3 * k - 0.9 * v, 2.6);
-    rimLit.color.setRGB(1.0 + 0.25 * v, 1.0 + 0.1 * k - 0.3 * v, 1.4);
+    // the colour show: the rim's light strips fade slowly from one soft colour to the next (white-lavender,
+    // magenta, cyan, violet, ice blue), as described by photographers of the wheel at night
+    const q = (t / 7) % RIM.length, i0 = Math.floor(q), f = q - i0, ff = f * f * (3 - 2 * f);
+    _c.copy(RIM[i0]).lerp(RIM[(i0 + 1) % RIM.length], ff);
+    blue.color.copy(_c).multiplyScalar(0.8);
+    ledMat.color.copy(_c).multiplyScalar(1.25);
+    rimLit.color.copy(_c).multiplyScalar(0.85);
+    spokeU.uTime.value = t; spokeU.uCol.value.copy(_c);
     for (let i = 0; i < 28; i++) {
       const a = (i * tau) / 28 + angle;
       transform.makeTranslation(offset * Math.cos(a), hubY + offset * Math.sin(a), 0);

@@ -806,7 +806,8 @@ function restPose(T) {
   return { pos: v.a.clone().lerp(v.b, e), look: v.la.clone().lerp(v.lb, e), fov };
 }
 const finCap = document.querySelector('#ch-finale .cap.top'), finEnd = document.querySelector('#ch-finale .cap.end');
-let lastNow = performance.now(), elapsed = 0, nextFw = 0, finaleShown = false;
+let lastNow = performance.now(), elapsed = Number(QS.get('t0')) || 0,   // ?t0= starts the clock later (testing the light shows)
+  nextFw = 0, finaleShown = false;
 let ready = false, pageActive = true, contextLost = false, needsEnvironment = false;
 function frame() {
   if (needsEnvironment) {

@@ -106,11 +106,11 @@ export function createTraffic(scene) {
 
   const { light, region } = cityMaps();
   root.add(roadSurface(light, region), crossingPaint());
-  root.add(makeBridges());
+  const bridges = makeBridges(); root.add(bridges);
 
   return {
     root,
-    update(t, camera) { mat.uniforms.time.value = t; updateCars(t, camera); },
+    update(t, camera) { mat.uniforms.time.value = t; updateCars(t, camera); bridges.userData.update?.(t); },
     resize(h) { mat.uniforms.scale.value = h * 0.5; },
   };
 }
@@ -198,7 +198,28 @@ function makeBridges() {
     if (tubes.length) g.add(new THREE.Mesh(mergeGeometries(tubes), steel));
     if (struts.length) g.add(new THREE.Mesh(mergeGeometries(struts), steel));
     const pts = (a, color, size) => { const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); return new THREE.Points(hg, new THREE.PointsMaterial({ color, size, transparent: true, opacity: 0.9, depthWrite: false })); };
-    g.add(pts(leds, '#d8eeff', 0.12), pts(ledsWarm, '#ffd6e8', 0.1));
+    const cool = pts(leds, '#d8eeff', 0.12), warm = pts(ledsWarm, '#ffd6e8', 0.1);
+    g.add(cool, warm);
+    // the DNA letters along the walkway, lit at night: c and g in red, a and t in green (Arup's lighting scheme)
+    const red = [], green = [];
+    for (const curve of helix) {
+      const L = curve.getLength();
+      for (let sd = 1.2, k = 0; sd < L - 1; sd += 2.6, k++) {
+        const t = sd / L, p = curve.getPointAt(t), tg = curve.getTangentAt(t), sx = new THREE.Vector3(tg.z, 0, -tg.x).normalize();
+        for (const s of [1, -1]) { const q = p.clone().addScaledVector(sx, s * 0.55).add(new THREE.Vector3(0, 0.05, 0)); (k % 2 ? green : red).push(q.x, q.y, q.z); }
+      }
+    }
+    const R = pts(red, '#ff3a3a', 0.3), G = pts(green, '#3aff6a', 0.3);
+    g.add(R, G);
+    // the RGB tubes: a very slow drift of the cool white towards lavender and ice blue, with soft transitions
+    const c0 = new THREE.Color('#d8eeff'), c1 = new THREE.Color('#e6d8ff'), c2 = new THREE.Color('#cfe8ff'), e0 = steel.emissive.clone(), e1 = new THREE.Color('#8c7cc8');
+    g.userData.update = t => {
+      const a = (Math.sin(t * 0.05) + 1) / 2, b = (Math.sin(t * 0.031 + 1.3) + 1) / 2;
+      cool.material.color.copy(c0).lerp(c1, a * 0.7).lerp(c2, b * 0.4);
+      steel.emissive.copy(e0).lerp(e1, a * 0.35);
+      const pr = 0.8 + 0.2 * Math.sin(t * 0.6), pg = 0.8 + 0.2 * Math.sin(t * 0.6 + Math.PI);
+      R.material.opacity = 0.9 * pr; G.material.opacity = 0.9 * pg;
+    };
   }
   return g;
 }

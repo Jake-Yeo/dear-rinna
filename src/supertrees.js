@@ -13,7 +13,7 @@ const LAND_Y = 0.75;
 function trunkMaterial(y0) {
   return new THREE.ShaderMaterial({
     fog: true,
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { y0: { value: y0 }, tint: { value: new THREE.Color('#d24bd6') } }]),
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { y0: { value: y0 }, tintA: { value: new THREE.Color('#d24bd6') }, tint2: { value: new THREE.Color('#d24bd6') }, rise: { value: 0 } }]),
     vertexShader: /* glsl */`
       #include <fog_pars_vertex>
       varying vec3 vL; varying vec3 vN; varying vec3 vW;
@@ -29,7 +29,7 @@ function trunkMaterial(y0) {
     // drifts in large patches (dark greens, yellow-green ferns, the red and plum of bromeliads, a few orchids).
     // The uplights at the foot wash it magenta, fading with height; detail fades out smoothly with distance.
     fragmentShader: /* glsl */`
-      uniform float y0; uniform vec3 tint;
+      uniform float y0; uniform vec3 tintA, tint2; uniform float rise;
       varying vec3 vL; varying vec3 vN; varying vec3 vW;
       #include <fog_pars_fragment>
       vec2 h2(vec2 p){ p = vec2(dot(p, vec2(127.1,311.7)), dot(p, vec2(269.5,183.3))); return fract(sin(p)*43758.5453); }
@@ -46,6 +46,8 @@ function trunkMaterial(y0) {
         float ang = atan(vL.z, vL.x);
         float rad = length(vL.xz);
         float y = vL.y / y0;
+        // the light show: a new colour climbs the trunk from the uplights at its foot
+        vec3 tint = mix(tintA, tint2, 1. - smoothstep(rise - .06, rise + .02, y));
         vec2 p = vec2(ang * rad, vL.y);                 // unrolled trunk surface, in world units
         float px = length(fwidth(p));
         vec3 L1 = leaves(p * 11.), L2 = leaves(p * 26. + 4.);
@@ -221,16 +223,21 @@ function supertree(H, R, mats) {
 // Each tree keeps its own colour, as in photos of the grove at night: blue, violet, green, pink, cyan.
 const HUES = [0.62, 0.77, 0.37, 0.9, 0.53, 0.7, 0.42];
 const WHITE = new THREE.Color(1, 1, 1);
+// the show's palette (hues), from photos of Garden Rhapsody: magenta, violet, blue, cyan, teal, green, pink, amber
+const SHOW = [0.87, 0.77, 0.62, 0.53, 0.47, 0.37, 0.93, 0.09];
 // The light inside the canopy, seen from below: near white over the hub, the tree's colour further out, fading
 // before the rim, with the branches' rays in it (the lathe's v runs from the hub to the rim).
 function bowlMaterial() {
   return new THREE.ShaderMaterial({
-    uniforms: { tint: { value: new THREE.Color('#8060ff') } },
+    uniforms: { tintA: { value: new THREE.Color('#8060ff') }, tint2: { value: new THREE.Color('#8060ff') }, wave: { value: 0 } },
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     vertexShader: 'varying vec2 vUv; varying vec3 vN, vV; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }',
-    fragmentShader: `uniform vec3 tint; varying vec2 vUv; varying vec3 vN, vV;
+    fragmentShader: `uniform vec3 tintA, tint2; uniform float wave; varying vec2 vUv; varying vec3 vN, vV;
       void main(){
         float v = vUv.y, core = exp(-v * 3.2);
+        // the light show: the new colour radiates out from the hub across the canopy, a brighter ring at its edge
+        float front = wave * 1.15;
+        vec3 tint = mix(tintA, tint2, 1. - smoothstep(front - .08, front, v)) * (1. + .9 * exp(-pow((v - front) / .07, 2.)) * step(.001, wave) * step(wave, .999));
         vec3 c = mix(tint, vec3(1.), core * .6) * (.3 + .55 * core) * (1. - .85 * smoothstep(.45, 1., v));
         c *= .55 + .45 * pow(abs(cos(vUv.x * 3.14159 * 24.)), 4.);   // brighter streaks along each branch
         // seen edge-on the bowl's layers would stack into one blinding spot (a flash as the camera passes): it
@@ -339,16 +346,21 @@ export function createGrove(scene) {
   return {
     root,
     update(t) {
-      // a slow light show: each canopy drifting between magenta, violet and blue, out of step with its neighbours
-      for (const { mats, phase, hue } of all) {
-        const h = (hue + 0.035 * Math.sin(t * 0.11 + phase) + 1) % 1, l = 0.92 + 0.08 * Math.sin(t * 0.5 + phase * 2);
-        mats.canopy.emissive.setHSL(h, 0.8, 0.5);
-        mats.steel.emissive.setHSL(h, 0.8, 0.5);
-        mats.lights.color.setHSL(h, 0.55, 0.8);
-        mats.membrane.uniforms.tint.value.setHSL(h, 0.85, 0.5).multiplyScalar(l);
-        mats.trunk.uniforms.tint.value.setHSL(h, 0.8, 0.55);
-        mats.leaf.color.setHSL(h, 0.7, 0.5).lerp(WHITE, 0.25).multiplyScalar(1.7);
-      }
+      // Garden Rhapsody, tamed: every so often each tree takes a new colour, which climbs the trunk from the
+      // uplights at its foot and then radiates out across the canopy from the hub; the trees run out of step
+      const C = 18, A = new THREE.Color(), B = new THREE.Color();
+      all.forEach(({ mats, phase }, i) => {
+        const s = t + phase * 4.1 + 1000, k = Math.floor(s / C), prog = Math.min(1, (s - k * C) / 6);
+        const hA = SHOW[(k + i) % SHOW.length], hB = SHOW[(k + i + 1) % SHOW.length];
+        const rise = Math.min(1, prog / 0.45), wave = Math.max(0, Math.min(1, (prog - 0.4) / 0.6));
+        const l = 0.94 + 0.06 * Math.sin(t * 0.5 + phase * 2);
+        mats.trunk.uniforms.tintA.value.setHSL(hA, 0.8, 0.55); mats.trunk.uniforms.tint2.value.setHSL(hB, 0.8, 0.55); mats.trunk.uniforms.rise.value = rise;
+        mats.membrane.uniforms.tintA.value.setHSL(hA, 0.85, 0.5).multiplyScalar(l); mats.membrane.uniforms.tint2.value.setHSL(hB, 0.85, 0.5).multiplyScalar(l); mats.membrane.uniforms.wave.value = wave;
+        A.setHSL(hA, 0.8, 0.5); B.setHSL(hB, 0.8, 0.5); const now = A.lerp(B, wave);
+        mats.canopy.emissive.copy(now); mats.steel.emissive.copy(now);
+        mats.lights.color.copy(now).lerp(WHITE, 0.45);
+        mats.leaf.color.copy(now).lerp(WHITE, 0.25).multiplyScalar(1.7);
+      });
     },
   };
 }

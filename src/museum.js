@@ -396,5 +396,6 @@ export function artScienceMuseum() {
       group.add(new THREE.Points(fg, new THREE.PointsMaterial({ color: '#f4a8c4', size: 0.07 })));
     }
   }
+  group.userData.skin = skin;   // for the Spectra show (spectra.js)
   return group;
 }
