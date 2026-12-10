@@ -217,3 +217,10 @@ html.clean #story, html.clean .dots, html.clean #gate { display: none !important
 .sound-btn.off .x { display: inline; }
 .sound-btn.off .wave { display: none; }
 body.locked .sound-btn { visibility: hidden; }
+.replay-btn { position: fixed; z-index: 30; top: calc(12px + var(--safe-t)); left: 12px; min-width: 38px; height: 38px; padding: 0 9px; border-radius: 99px; display: flex; align-items: center; gap: 8px;
+  background: rgba(5, 8, 22, .45); color: var(--ink); border: 1px solid rgba(255, 220, 170, .22); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  font-size: 13px; font-weight: 600; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .5s; }
+.replay-btn.on { opacity: 1; pointer-events: auto; }
+.replay-btn .lbl { display: none; }
+.replay-btn.armed { background: rgba(5, 8, 22, .82); padding-right: 14px; }
+.replay-btn.armed .lbl { display: inline; }

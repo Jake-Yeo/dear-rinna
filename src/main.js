@@ -477,7 +477,16 @@ function checkSound(dt) {
 }
 soundTap.addEventListener('click', () => { wakeAudio(); soundTap.hidden = true; stuckFor = 0; });
 for (const t of ['touchend', 'pointerup', 'click', 'keydown']) addEventListener(t, wakeAudio, { capture: true, passive: true });
-$('replayBtn').addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
+// Back to the start sits in the top-left corner; going back still takes a second, deliberate tap
+{
+  const b = $('replayBtn'); let armed = 0;
+  const disarm = () => { clearTimeout(armed); armed = 0; b.classList.remove('armed'); };
+  b.addEventListener('click', () => {
+    if (armed) { disarm(); scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    b.classList.add('armed');
+    armed = setTimeout(disarm, 3000);
+  });
+}
 // skip to the next postcard view: jump to the start of this view's fade to dark, so it still dips and cuts softly
 const finNext = $('finNext');
 finNext.addEventListener('click', () => {
@@ -896,7 +905,7 @@ function restPose(T) {
   const fov = v.fov == null ? null : Array.isArray(v.fov) ? v.fov[0] + (v.fov[1] - v.fov[0]) * e : v.fov;
   return { pos: v.a.clone().lerp(v.b, e), look: v.la.clone().lerp(v.lb, e), fov };
 }
-const finCap = document.querySelector('#ch-finale .cap.top'), finEnd = document.querySelector('#ch-finale .cap.end');
+const replayBtn = $('replayBtn'), finCap = document.querySelector('#ch-finale .cap.top'), finEnd = document.querySelector('#ch-finale .cap.end');
 let lastNow = performance.now(), elapsed = Number(QS.get('t0')) || 0,   // ?t0= starts the clock later (testing the light shows)
   nextFw = 0, finaleShown = false;
 let ready = false, pageActive = true, contextLost = false, needsEnvironment = false;
@@ -976,6 +985,7 @@ function frame() {
     const endA = id === 'ch-finale' ? smooth(0.87, 0.95, p) : 0;
     finEnd.style.opacity = String(endA);
     finEnd.classList.toggle('live', endA > 0.6);   // tappable only once it can be seen
+    replayBtn.classList.toggle('on', endA > 0.6);
     // the place's name, in the postcard views that are of somewhere she'll remember
     const place = id === 'ch-finale' && p >= FIN_REST ? (viewIdx === -1 ? finShow?.place : finViews[viewIdx]?.place) || '' : '';
     if (place && finPlace.textContent !== place) finPlace.textContent = place;

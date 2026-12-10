@@ -143,7 +143,6 @@
         <p class="cap-sub">Tap the sky for fireworks, the water for lanterns</p>
       </div>
       <div class="cap bottom end">
-        <button id="replayBtn" class="link">Back to the start</button>
         <p class="credits">Supertrees and ArtScience Museum models by wilbert J. (3D Warehouse). Map data © OpenStreetMap contributors. <a href="models/surfaces/credits.txt" target="_blank" rel="noopener">Surface and photography credits</a>.</p>
       </div>
       <p class="fin-place" id="finPlace"></p>
@@ -156,6 +155,11 @@
 
 <nav id="dots" class="dots" aria-label="Chapters"></nav>
 <button id="soundTap" class="sound-tap" hidden>Tap for music ♪</button>
+<!-- back to the start: in the corner, out of the sky and water she taps (shown at the end of the finale) -->
+<button id="replayBtn" class="replay-btn" aria-label="Back to the start">
+  <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M5 12.5a7 7 0 1 0 2.1-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M6.4 3.6v4.2h4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <span class="lbl">Tap again to go back to the start</span>
+</button>
 <button id="soundBtn" class="sound-btn" aria-label="Turn sound off">
   <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path class="x" d="M16.5 9.5l5 5m0-5l-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
 </button>
