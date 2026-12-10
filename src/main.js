@@ -13,6 +13,7 @@ import { createFireworks, createShow } from './fireworks.js';
 import { sampleManifest } from './memories.js';
 import { createLanterns, createLanternField } from './lanterns.js';
 import { BAY } from './shore.js';
+import { MAP as OSM } from './osmcity.js';
 import { createGallery } from './gallery.js';
 import { createKueh, RAINBOW } from './kueh.js';
 import { createAudio } from './audio.js';
@@ -56,6 +57,8 @@ const size = () => ({ w: canvas.clientWidth || innerWidth, h: canvas.clientHeigh
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  // no synchronous GPU error query after each of the ~220 shaders compiles (each one stalls a phone's GPU); ?debug brings it back
+  renderer.debug.checkShaderErrors = !!QS.get('debug');
 } catch (e) { $('noGL').hidden = false; $('gate').classList.remove('show'); throw e; }
 // Resolution: sharp (up to 1.75 render pixels per screen point; pixel-art mode: about 420 across an upright phone).
 // If her phone can't keep up it steps down a notch at a time, and back up if it has room to spare.
@@ -511,6 +514,14 @@ finPick = () => { for (const b of finList.children) b.classList.toggle('cur', Nu
 addEventListener('click', e => { if (!finList.hidden && !e.target.closest('#finList')) { finList.hidden = true; finScenes.setAttribute('aria-expanded', 'false'); } });
 
 // ---------- taps on the bay (the story layer sits on top, so we raycast from its clicks) ----------
+// is (x, z) open water? the bay, the river and the Gardens' water (the mapped water polygons, holes included)
+function isWater(x, z) {
+  let c = false;
+  const ring = (r) => { for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) { const xi = r[i], zi = r[i + 1], xj = r[j], zj = r[j + 1]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } };
+  for (const poly of OSM.water || []) { c = false; for (const r of poly) ring(r); if (c) return true; }
+  c = false; for (let i = 0, j = BAY.length - 1; i < BAY.length; j = i++) { const [xi, zi] = BAY[i], [xj, zj] = BAY[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; }
+  return c;
+}
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 $('story').addEventListener('click', e => {
   if (e.target.closest('button, a, .msg-card, .letter')) return;
@@ -525,7 +536,8 @@ $('story').addEventListener('click', e => {
   // tap the water: send up your own lantern
   const hitW = new THREE.Vector3();
   if (ray.ray.intersectPlane(new THREE.Plane(V(0, 1, 0), 0), hitW) && hitW.distanceTo(camera.position) < 260 && (ch === 'ch-lanterns' || ray.ray.direction.y < -0.05)) {
-    if (ch !== 'ch-finale' || ray.ray.direction.y < -0.02) { lanterns.releaseAt(hitW); return; }
+    // (only where the tap really lands on water: never out of the promenade, a road or a lawn)
+    if ((ch !== 'ch-finale' || ray.ray.direction.y < -0.02) && [[0, 0], [0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]].every(([dx, dz]) => isWater(hitW.x + dx, hitW.z + dz))) { lanterns.releaseAt(hitW, isWater); return; }
   }
   if (ch === 'ch-finale') {
     const hit = new THREE.Vector3();
@@ -579,27 +591,34 @@ function setLayers(list) {
   document.documentElement.style.setProperty('--layers', layers.length); document.documentElement.style.setProperty('--extra', Math.max(0, 9 - layers.length));
   shownStep = -2;
 }
-// the family's notes, written on their private edit pages, fetched live from the notes service
+// the family's notes, written on their private edit pages, fetched live from the notes service. A copy saved
+// with the site at build time (notes.json) shows first, so the real messages are there however slow or blocked
+// the network is; the live notes replace it when they arrive (retried a few times). The samples in content.js
+// are used only if neither can be had. (The kueh's colours go by position, so the notes can land at any time,
+// even after it's been built.)
 if (content.notesApi) {
-  const ctl = new AbortController(); setTimeout(() => ctl.abort(), 8000);
-  fetch(content.notesApi.replace(/\/+$/, '') + '/notes', { cache: 'no-store', signal: ctl.signal })
-    .then(r => (r.ok ? r.json() : null))
-    .then(d => {
-      const notes = (d?.notes || []).map((n, i) => ({ from: n.name, message: (n.message || '').trim(), color: RAINBOW[i % RAINBOW.length] })).filter(n => n.message);
-      if (notes.length && !kueh) setLayers(notes);
-    })
-    .catch(() => {});   // keep the messages from content.js
-  // and the ang bao letter, written together on the family's shared link
-  fetch(content.notesApi.replace(/\/+$/, '') + '/letter', { cache: 'no-store' })
-    .then(r => (r.ok ? r.json() : null))
-    .then(l => {
-      if (!l || !(l.body || '').trim()) return;
-      const set = (k, v) => document.querySelectorAll(`[data-c="letter.${k}"]`).forEach(el => { el.textContent = v; });
-      set('greeting', l.greeting || ''); set('signoff', l.signoff || ''); set('signature', l.signature || '');
-      $('letterBody').replaceChildren(...l.body.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean)
-        .map(x => Object.assign(document.createElement('p'), { textContent: x })));
-    })
-    .catch(() => {});   // keep the letter from content.js
+  const api = content.notesApi.replace(/\/+$/, '');
+  let live = false;
+  const useNotes = (d) => {
+    const notes = (d?.notes || []).map((n, i) => ({ from: n.name, message: (n.message || '').trim(), color: RAINBOW[i % RAINBOW.length] })).filter(n => n.message);
+    if (!notes.length) return false;
+    const same = notes.length === layers.length && notes.every((n, i) => n.from === layers[i].from && n.message === layers[i].message);
+    if (!same) setLayers(notes);
+    return true;
+  };
+  const useLetter = (l) => {
+    if (!l || !(l.body || '').trim()) return;
+    const set = (k, v) => document.querySelectorAll(`[data-c="letter.${k}"]`).forEach(el => { el.textContent = v; });
+    set('greeting', l.greeting || ''); set('signoff', l.signoff || ''); set('signature', l.signature || '');
+    $('letterBody').replaceChildren(...l.body.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean)
+      .map(x => Object.assign(document.createElement('p'), { textContent: x })));
+  };
+  const getJSON = (url, ms) => fetch(url, { cache: 'no-store', signal: AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined }).then(r => (r.ok ? r.json() : null));
+  getJSON('notes.json', 15000).then(d => { if (!live && d) { useNotes(d); useLetter(d.letter); } }).catch(() => {});
+  const tryLive = (n) => Promise.all([getJSON(api + '/notes', 9000), getJSON(api + '/letter', 9000).catch(() => null)])
+    .then(([d, l]) => { if (useNotes(d)) { live = true; useLetter(l); } else throw 0; })
+    .catch(() => { if (n > 0) setTimeout(() => tryLive(n - 1), 2500); });
+  tryLive(3);
 }
 document.documentElement.style.setProperty('--layers', layers.length); document.documentElement.style.setProperty('--extra', Math.max(0, 9 - layers.length));
 // the kueh gets its own small renderer, made only when it's first needed so it can never hold up the opening
@@ -1011,7 +1030,7 @@ function frame() {
     ready = true;
     const offer = () => { openButton.disabled = false; openButton.textContent = 'Open'; };
     const failSafe = setTimeout(offer, 20000);   // never leave her waiting at the gate
-    warmUp().then(() => {
+    warmUp().catch(e => console.warn('warm-up', e)).then(() => {
       clearTimeout(failSafe); offer();
       perfWait = 2;   // now the frame rate means something
     });
@@ -1019,9 +1038,14 @@ function frame() {
   }
 }
 
+// one bad frame (a phone's GPU hiccup) mustn't stop the loop for good: three.js asks for the next frame only after this returns
+let frameErrors = 0;
+function safeFrame() {
+  try { frame(); } catch (e) { if (frameErrors++ < 3) console.error('frame', e); }
+}
 function syncAnimation() {
   lastNow = performance.now();
-  renderer.setAnimationLoop(pageActive && !document.hidden && !contextLost ? frame : null);
+  renderer.setAnimationLoop(pageActive && !document.hidden && !contextLost ? safeFrame : null);
 }
 document.addEventListener('visibilitychange', () => {
   syncAnimation();

@@ -82,7 +82,14 @@ export function createLanterns(scene) {
     points: pts,
     release,
     // a little cluster where she taps, so it feels like her own
-    releaseAt(p) { for (let k = 0; k < 3; k++) release(p.x + (Math.random() - 0.5) * 2, p.z + (Math.random() - 0.5) * 2, k * 0.35); },
+    releaseAt(p, onWater) {
+      // three lanterns from the water around the tap (any that would start on the bank start at the tap itself)
+      for (let k = 0; k < 3; k++) {
+        let x = p.x + (Math.random() - 0.5) * 2, z = p.z + (Math.random() - 0.5) * 2;
+        if (onWater && !onWater(x, z)) { x = p.x; z = p.z; }
+        release(x, z, k * 0.35);
+      }
+    },
     // n lanterns at once; past > 0 back-dates them so the sky is already full at every height
     // (all at once: one upload of the whole buffer, not hundreds of little ones, which stalled a frame on phones)
     burst(n, past = 0) {

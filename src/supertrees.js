@@ -2,7 +2,7 @@
 // planted as vertical gardens and uplit purple at night, flared canopies of ribs and rings strung with lights
 // that slowly change colour, and the OCBC Skyway hung from the trunks 22 m up.
 import * as THREE from 'three';
-import { mergeVertices, mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MAP } from './osmcity.js';
 
 const LAND_Y = 0.75;
@@ -100,7 +100,7 @@ function supertree(H, R, mats) {
   const tube = (pts, r, seg = 24) => steel.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), seg, r, 5, false));
   // Bromeliad rosettes break through the trellis at staggered heights. Each leaf
   // has a raised midrib and a drooping point that catches the low spotlights.
-  const leaves = [], foliage = [], shade = new THREE.Color();
+  const leaves = [], foliage = [], leafIdx = [], shade = new THREE.Color();
   let seed = Math.round(H * 2753);
   const random = () => ((seed = seed * 16807 % 2147483647) / 2147483647);
   // the light a leaf gets: the magenta uplights at the foot of the trunk, fading with height, and moonlight
@@ -117,12 +117,15 @@ function supertree(H, R, mats) {
       const t0 = ts[k], t1 = ts[k + 1], a = P(t0), b = P(t1), wa = W(t0), wb = W(t1);
       const la = [a[0] + sx * wa, a[1], a[2] + sz * wa], ra = [a[0] - sx * wa, a[1], a[2] - sz * wa];
       const lb = [b[0] + sx * wb, b[1] - wb * 0.25, b[2] + sz * wb], rb = [b[0] - sx * wb, b[1] - wb * 0.25, b[2] - sz * wb];
-      // the midrib catches the light, the edges fall away from it
-      for (const [pt, br] of [[a, 1.15], [la, .7], [b, 1.15], [b, 1.15], [la, .7], [lb, .7], [a, 1.0], [b, 1.0], [ra, .6], [b, 1.0], [rb, .6], [ra, .6]]) {
-        leaves.push(...pt);
+      // the midrib catches the light, the edges fall away from it. Two triangles each side of the midrib, built
+      // indexed straight away: the corners they share (same place, same shade) are stored once
+      const v0 = leaves.length / 3;
+      for (const [pt, br] of [[a, 1.15], [la, .7], [b, 1.15], [lb, .7], [a, 1.0], [b, 1.0], [ra, .6], [rb, .6]]) {
+        leaves.push(pt[0], pt[1], pt[2]);
         c2.copy(shade).multiplyScalar(br * (0.75 + 0.35 * t1)); uplit(pt[1], c2);
         foliage.push(c2.r, c2.g, c2.b);
       }
+      leafIdx.push(v0, v0 + 1, v0 + 2, v0 + 2, v0 + 1, v0 + 3, v0 + 4, v0 + 5, v0 + 6, v0 + 5, v0 + 7, v0 + 6);
     }
   }
   const c2 = new THREE.Color();
@@ -154,7 +157,8 @@ function supertree(H, R, mats) {
   leafGeo.setAttribute('position',new THREE.Float32BufferAttribute(leaves,3));
   leafGeo.setAttribute('color',new THREE.Float32BufferAttribute(foliage,3));
   // shared corners indexed: the same leaves and colours, a third fewer vertices for the GPU to transform (twice a frame, with the bay's reflection)
-  g.add(new THREE.Mesh(mergeVertices(leafGeo, 1e-6),mats.leaf));
+  leafGeo.setIndex(leafIdx);
+  g.add(new THREE.Mesh(leafGeo,mats.leaf));
   const bed = new THREE.CylinderGeometry(bedRadius,bedRadius+.025,.11,48);
   bed.translate(0,.055,0);
   g.add(new THREE.Mesh(bed,new THREE.MeshStandardMaterial({color:'#4c4538',roughness:.86,emissive:'#27231b'})));

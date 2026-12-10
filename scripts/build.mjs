@@ -96,10 +96,83 @@ await fs.writeFile(path.join(DIST, 'photos.json'), JSON.stringify({ years }));
 console.log(`photos: ${done} ready across ${years.length} years${failed ? `, ${failed} skipped` : ''}`);
 
 // ---------- code ----------
+// One patch to three.js, for phones. The bay's reflection draws the scene a second time, and three.js keeps a
+// separate lighting state for it whose version number never matches the main view's, so every frame it looked
+// up every lit material's shader again, twice (about 250 lookups a frame: the largest single cost on a phone's
+// CPU). When the lights are laid out the same (same number of each kind: always so here, it's one scene) the
+// shader is the same one, and all that lookup did was point the material at that view's light values. The patch
+// does just that, and the full lookup still runs whenever the lights really change. Same pictures, pixel for pixel.
+const threeLightsPatch = {
+  name: 'three-lights-rewire',
+  setup(b) {
+    b.onLoad({ filter: /three[\\/]build[\\/]three\.module\.js$/ }, async (args) => {
+      let src = await fs.readFile(args.path, 'utf8');
+      const swap = (from, to) => {
+        if (src.split(from).length !== 2) throw new Error('three.js lights patch: the code it patches has changed (three.js updated?); check it: ' + from.slice(0, 60));
+        src = src.replace(from, to);
+      };
+      // remember the layout of lights each material's shader was made for
+      swap(`			materialProperties.lightsStateVersion = lightsStateVersion;
+`, `			materialProperties.lightsStateVersion = lightsStateVersion;
+			materialProperties.__lightsKey = __lightsKey( lights.state );
+`);
+      // a new lighting state with the same layout: re-point the uniforms, no new lookup
+      swap(`				if ( materialProperties.needsLights && ( materialProperties.lightsStateVersion !== lights.state.version ) ) {`,
+           `				if ( materialProperties.needsLights && ( materialProperties.lightsStateVersion !== lights.state.version ) && ! __rewireLights( materialProperties, lights.state ) ) {`);
+      swap(`
+class WebGLRenderer {`, `
+function __lightsKey( state ) {
+
+	if ( state.__keyVersion !== state.version ) {
+
+		const h = state.hash;
+		state.__key = [ h.sunLength, h.directionalLength, h.pointLength, h.spotLength, h.rectAreaLength, h.hemiLength, h.numSunShadows, h.numDirectionalShadows, h.numPointShadows, h.numSpotShadows, h.numSpotMaps, h.numLightProbes ].join( ',' );
+		state.__keyVersion = state.version;
+
+	}
+
+	return state.__key;
+
+}
+
+function __rewireLights( materialProperties, state ) {
+
+	const uniforms = materialProperties.uniforms;
+	if ( uniforms === undefined || materialProperties.__lightsKey === undefined || materialProperties.__lightsKey !== __lightsKey( state ) ) return false;
+	uniforms.ambientLightColor.value = state.ambient;
+	uniforms.lightProbe.value = state.probe;
+	uniforms.sunLights.value = state.sun;
+	uniforms.sunLightShadows.value = state.sunShadow;
+	uniforms.directionalLights.value = state.directional;
+	uniforms.directionalLightShadows.value = state.directionalShadow;
+	uniforms.spotLights.value = state.spot;
+	uniforms.spotLightShadows.value = state.spotShadow;
+	uniforms.rectAreaLights.value = state.rectArea;
+	uniforms.ltc_1.value = state.rectAreaLTC1;
+	uniforms.ltc_2.value = state.rectAreaLTC2;
+	uniforms.pointLights.value = state.point;
+	uniforms.pointLightShadows.value = state.pointShadow;
+	uniforms.hemisphereLights.value = state.hemi;
+	uniforms.sunShadowMatrix.value = state.sunShadowMatrix;
+	uniforms.sunShadowCascade.value = state.sunShadowCascade;
+	uniforms.directionalShadowMatrix.value = state.directionalShadowMatrix;
+	uniforms.spotLightMatrix.value = state.spotLightMatrix;
+	uniforms.spotLightMap.value = state.spotLightMap;
+	uniforms.pointShadowMatrix.value = state.pointShadowMatrix;
+	materialProperties.lightsStateVersion = state.version;
+	return true;
+
+}
+
+class WebGLRenderer {`);
+      return { contents: src, loader: 'js' };
+    });
+  },
+};
 await build({
   entryPoints: [path.join(ROOT, 'src/main.js')],
-  bundle: true, minify: true, format: 'esm', target: ['safari15', 'chrome100'],
-  outfile: path.join(DIST, 'app.js'), legalComments: 'none', logLevel: 'warning',
+  bundle: true, minify: !process.env.NOMINIFY, format: 'esm', target: ['safari15', 'chrome100'],
+  outfile: path.join(DIST, 'app.js'), legalComments: 'none', logLevel: 'warning', plugins: [threeLightsPatch],
 });
 for (const f of ['index.html', 'style.css']) await fs.copyFile(path.join(ROOT, f), path.join(DIST, f));
 // the family's private note-editing page, pointed at the notes service named in content.js
@@ -127,4 +200,19 @@ for (const f of ['index.html', 'style.css']) await fs.copyFile(path.join(ROOT, f
 await fs.cp(path.join(ROOT, 'fonts'), path.join(DIST, 'fonts'), { recursive: true });
 if (existsSync(path.join(ROOT, 'models'))) await fs.cp(path.join(ROOT, 'models'), path.join(DIST, 'models'), { recursive: true, filter: s => !s.includes(`${path.sep}raw`) && !/mbs-towers|helix-bridge|supertrees/.test(s) });   // MBS is drawn by hand now; the Helix is out for now
 await fs.writeFile(path.join(DIST, '.nojekyll'), '');
+
+// ---------- the family's notes, as they stand at build time ----------
+// The page fetches the notes live, but networks and phones vary: this copy ships with the site so the real
+// messages show even when the notes service can't be reached (it never falls back to the samples in content.js).
+{
+  const api = ((await import(path.join(ROOT, 'content.js'))).default.notesApi || '').replace(/\/+$/, '');
+  const get = async (p) => { try { const r = await fetch(api + p, { signal: AbortSignal.timeout(10000) }); return r.ok ? await r.json() : null; } catch { return null; } };
+  if (api) {
+    const [notes, letter] = await Promise.all([get('/notes'), get('/letter')]);
+    if (notes?.notes?.length) {
+      await fs.writeFile(path.join(DIST, 'notes.json'), JSON.stringify({ notes: notes.notes, letter }));
+      console.log(`notes: ${notes.notes.length} saved with the site`);
+    } else console.log('notes: the notes service could not be reached; the site will rely on fetching them live');
+  }
+}
 console.log('site built into dist/');

@@ -28,6 +28,19 @@
     addEventListener('error', function (e) { show((e.message || 'error') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); }, true);
     addEventListener('unhandledrejection', function (e) { show(e.reason && (e.reason.message || e.reason)); });
     setTimeout(function () { show('still not ready after 20 seconds'); }, 20000);
+    // Never leave her stuck at the gate: if the bay still isn't ready after a while (a slow or struggling phone),
+    // let her in anyway. The bay keeps loading behind the words, and the page scrolls.
+    setTimeout(function () {
+      var b = document.getElementById('openBtn');
+      if (!b || !b.disabled) return;
+      b.disabled = false; b.textContent = 'Open';
+      b.addEventListener('click', function () {
+        setTimeout(function () {   // the page's own Open (if its code got this far) has run first
+          var g = document.getElementById('gate');
+          if (g && g.classList.contains('show')) { g.classList.remove('show'); document.body.classList.remove('locked'); }
+        }, 0);
+      });
+    }, 30000);
   })();
   // The loading bar (the "Loading…" button fills as the page gets ready). While the page's code is still
   // downloading it creeps on its own towards a third; from then on the code reports how far it really is.
