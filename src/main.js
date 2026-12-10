@@ -905,7 +905,7 @@ function restPose(T) {
   const fov = v.fov == null ? null : Array.isArray(v.fov) ? v.fov[0] + (v.fov[1] - v.fov[0]) * e : v.fov;
   return { pos: v.a.clone().lerp(v.b, e), look: v.la.clone().lerp(v.lb, e), fov };
 }
-const replayBtn = $('replayBtn'), finCap = document.querySelector('#ch-finale .cap.top'), finEnd = document.querySelector('#ch-finale .cap.end');
+const replayBtn = $('replayBtn'), finCap = document.querySelector('#ch-finale .cap.top');
 let lastNow = performance.now(), elapsed = Number(QS.get('t0')) || 0,   // ?t0= starts the clock later (testing the light shows)
   nextFw = 0, finaleShown = false;
 let ready = false, pageActive = true, contextLost = false, needsEnvironment = false;
@@ -983,8 +983,6 @@ function frame() {
     // (hidden, not reset, everywhere else, or they'd flash past as the finale's section slides into view)
     finCap.style.opacity = id === 'ch-finale' ? String(smooth(0.83, 0.9, p)) : '0';
     const endA = id === 'ch-finale' ? smooth(0.87, 0.95, p) : 0;
-    finEnd.style.opacity = String(endA);
-    finEnd.classList.toggle('live', endA > 0.6);   // tappable only once it can be seen
     replayBtn.classList.toggle('on', endA > 0.6);
     // the place's name, in the postcard views that are of somewhere she'll remember
     const place = id === 'ch-finale' && p >= FIN_REST ? (viewIdx === -1 ? finShow?.place : finViews[viewIdx]?.place) || '' : '';

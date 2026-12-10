@@ -142,9 +142,6 @@ body.scrolled .scroll-hint { opacity: 0; }
 
 /* finale */
 .finale-title { margin: 0; font: italic 500 clamp(32px, 9vw, 52px)/1.05 var(--serif); }
-.cap.end { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 6px; }
-.credits { flex-basis: 100%; margin: 6px auto 0; max-width: 46ch; font-size: 10.5px; line-height: 1.4; color: rgba(255, 246, 234, .4); text-shadow: none; }
-.credits a { color: inherit; }
 
 /* chapter dots */
 .dots { position: fixed; z-index: 5; right: 8px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 2px; opacity: 0; transition: opacity 1s; }
@@ -172,25 +169,25 @@ html.clean #story, html.clean .dots, html.clean #gate { display: none !important
 @media (prefers-reduced-motion: reduce) { .layer, .title, .screen, .msg-card { transition-duration: .01s !important; } .scroll-hint span { animation: none; } }
 
 /* captions that wait for the camera to arrive start hidden; the script fades them in */
-#ch-finale .cap.top, #ch-finale .cap.end, #memCap { opacity: 0; }
-/* the finale's captions never catch taps meant for the sky; only the button and the link do, and only once shown */
+#ch-finale .cap.top, #memCap { opacity: 0; }
+/* Let taps through the finale captions to the scene. */
 #ch-finale .cap { pointer-events: none; }
-#ch-finale .cap.end.live button, #ch-finale .cap.end.live a { pointer-events: auto; }
 /* the name of the place in each of the finale's postcard views */
-.fin-place { position: absolute; left: 0; right: 0; bottom: calc(118px + var(--safe-b)); margin: 0; text-align: center; opacity: 0;
+#ch-finale { --controls-bottom: calc(14px + var(--safe-b)); --control-height: 38px; }
+.fin-place { bottom: calc(var(--controls-bottom) + var(--control-height) + 10px); width: max-content; max-width: calc(100% - 24px); margin: 0 auto; opacity: 0;
   font: italic 500 22px/1.2 var(--serif); color: var(--gold); text-shadow: 0 2px 14px rgba(0, 0, 0, .9), 0 0 4px rgba(0, 0, 0, .8); pointer-events: none; }
 
 /* the finale's postcard views: skip to the next one */
-.fin-next { position: absolute; right: calc(16px + var(--safe-r, 0px)); bottom: calc(118px + var(--safe-b)); height: 38px; padding: 0 16px; border-radius: 99px;
+.fin-next { position: absolute; right: calc(16px + var(--safe-r, 0px)); bottom: var(--controls-bottom); height: var(--control-height); padding: 0 16px; border-radius: 99px;
   font-weight: 600; font-size: 14px; color: var(--ink); background: rgba(8, 10, 26, .72); border: 1px solid rgba(232, 196, 138, .55);
   opacity: 0; pointer-events: none; transition: opacity .5s; }
 .fin-next.on { opacity: 1; pointer-events: auto; }
 /* and a list of them all by name, to jump to any one */
-.fin-scenes { position: absolute; right: calc(146px + var(--safe-r, 0px)); bottom: calc(118px + var(--safe-b)); height: 38px; padding: 0 16px; border-radius: 99px;
+.fin-scenes { position: absolute; right: calc(146px + var(--safe-r, 0px)); bottom: var(--controls-bottom); height: var(--control-height); padding: 0 16px; border-radius: 99px;
   font-weight: 600; font-size: 14px; color: var(--ink); background: rgba(8, 10, 26, .72); border: 1px solid rgba(232, 196, 138, .55);
   opacity: 0; pointer-events: none; transition: opacity .5s; }
 .fin-scenes.on { opacity: 1; pointer-events: auto; }
-.fin-list { position: absolute; z-index: 5; right: calc(16px + var(--safe-r, 0px)); bottom: calc(164px + var(--safe-b)); width: min(300px, calc(100vw - 32px));
+.fin-list { position: absolute; z-index: 5; right: calc(16px + var(--safe-r, 0px)); bottom: calc(var(--controls-bottom) + var(--control-height) + 8px); width: min(300px, calc(100vw - 32px));
   max-height: min(58vh, 460px); overflow-y: auto; padding: 6px; border-radius: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px;
   background: rgba(8, 10, 26, .9); border: 1px solid rgba(232, 196, 138, .45); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 .fin-list[hidden] { display: none; }
@@ -198,14 +195,13 @@ html.clean #story, html.clean .dots, html.clean #gate { display: none !important
 .fin-list button:hover { background: rgba(232, 196, 138, .14); }
 .fin-list button.cur { color: var(--gold); background: rgba(232, 196, 138, .1); }
 @media (max-width: 600px) {
-  .fin-next, .fin-scenes { height: 32px; padding: 0 12px; font-size: 13px; }
+  #ch-finale { --control-height: 32px; }
+  .fin-next, .fin-scenes { padding: 0 12px; font-size: 13px; }
   .fin-scenes { right: calc(118px + var(--safe-r, 0px)); }
-  .fin-list { right: calc(12px + var(--safe-r, 0px)); bottom: calc(156px + var(--safe-b)); width: min(264px, calc(100vw - 24px)); max-height: min(40vh, 300px);
+  .fin-list { right: calc(12px + var(--safe-r, 0px)); width: min(264px, calc(100vw - 24px)); max-height: min(40vh, 300px);
     padding: 4px; border-radius: 12px; gap: 0; }
   .fin-list button { padding: 6px 8px; font-size: 12px; border-radius: 8px; }
 }
-.fin-place { padding: 0 140px; }
-@media (max-width: 600px) { .fin-place { padding: 0 16px; bottom: calc(166px + var(--safe-b)); } }
 
 /* sound on/off */
 .sound-tap { position: fixed; z-index: 30; top: calc(12px + var(--safe-t)); right: 58px; height: 38px; padding: 0 16px; border-radius: 99px; font-weight: 600; font-size: 14px;
@@ -217,10 +213,14 @@ html.clean #story, html.clean .dots, html.clean #gate { display: none !important
 .sound-btn.off .x { display: inline; }
 .sound-btn.off .wave { display: none; }
 body.locked .sound-btn { visibility: hidden; }
-.replay-btn { position: fixed; z-index: 30; top: calc(12px + var(--safe-t)); left: 12px; min-width: 38px; height: 38px; padding: 0 9px; border-radius: 99px; display: flex; align-items: center; gap: 8px;
+.replay-btn { position: fixed; z-index: 30; top: calc(12px + var(--safe-t)); left: 12px; min-width: 38px; height: 38px; padding: 0 9px; border-radius: 99px;
+  display: grid; grid-template-columns: 19px minmax(0, 0fr); align-items: center; overflow: hidden;
   background: rgba(5, 8, 22, .45); color: var(--ink); border: 1px solid rgba(255, 220, 170, .22); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-  font-size: 13px; font-weight: 600; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .5s; }
+  font-size: 13px; font-weight: 600; white-space: nowrap; opacity: 0; pointer-events: none;
+  transition: grid-template-columns .35s cubic-bezier(.22,.68,.25,1), background-color .35s, opacity .5s; }
 .replay-btn.on { opacity: 1; pointer-events: auto; }
-.replay-btn .lbl { display: none; }
-.replay-btn.armed { background: rgba(5, 8, 22, .82); padding-right: 14px; }
-.replay-btn.armed .lbl { display: inline; }
+.replay-btn .lbl { min-width: 0; overflow: hidden; opacity: 0; transform: translateX(-4px); transition: opacity .18s ease, transform .3s ease; }
+.replay-btn .lbl::before { content: ''; display: inline-block; width: 8px; }
+.replay-btn.armed { grid-template-columns: 19px minmax(0, 1fr); background: rgba(5, 8, 22, .82); }
+.replay-btn.armed .lbl { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .replay-btn, .replay-btn .lbl { transition: none; } }
