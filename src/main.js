@@ -736,30 +736,35 @@ function buildRoutes() {
   // growing up; each is framed so the sky (where the fireworks go up) stays in shot, and drifts a little while it's on
   const view = (a, b, la, lb, place = '') => ({ a: V(...a), b: V(...b), la: V(...la), lb: V(...lb), place });
   finViews = [
-    { a: restPos.clone(), b: restPos.clone().add(V(0.4, 0.3, -1.2)), la: restLook.clone(), lb: restLook.clone().add(V(0, 1.2, 0)), place: '' },   // the Merlion
-    view([-1.3, 6.3, -103], [-2.1, 7.4, -102.6], [5.7, 12, -64], [3.7, 14.5, -64]),                   // up through the Supertrees to the SkyPark
-    view([-52.5, 5, 60], [-50.5, 6, 57], [0, 22, -12], [2, 24, -12]),                                 // the ArtScience lotus
-    view([-174.4, 14, -11.7], [-172, 15, -9], [-10, 30, -14], [-8, 32, -14]),                         // MBS framed in the Flyer
-    view([-102.7, 14, 162], [-100, 15, 158], [0, 24, -12], [2, 26, -12]),                             // over the Esplanade durians
+    { a: restPos.clone(), b: restPos.clone().add(V(0.4, 0.3, -1.2)), la: restLook.clone(), lb: restLook.clone().add(V(0, 1.2, 0)), place: 'Merlion Park' },
+    view([-17, 1.8, 128], [-16, 2, 129.5], [14, 7, 152], [14, 7.5, 153], 'The Merlion'),                  // the Merlion spouting, the steps, the Fullerton and the towers
+    view([31, 44.6, -9.5], [30, 44.8, -9.2], [-30, 40, -3], [-30, 40.3, -2.6], 'The Infinity Pool'),      // along the SkyPark pool, the city beyond its edge
+    view([-1.3, 6.3, -103], [-2.1, 7.4, -102.6], [5.7, 12, -64], [3.7, 14.5, -64], 'Supertree Grove'),   // up through the Supertrees to the SkyPark
+    view([-10, 8.5, -106], [-9, 8.6, -105.4], [8, 8, -75], [8.5, 8.3, -74], 'The OCBC Skyway'),            // the walkway curving between the trees to MBS
+    view([30, 9, -125], [28.5, 9.3, -124], [-25, 7, -90], [-25, 7.5, -89], 'Gardens by the Bay'),        // the grove, the Flyer and the Flower Dome
+    view([-95, 5, -185], [-93, 5.5, -182], [-10, 22, -10], [-9, 23, -10], 'Marina Bay Sands from the Gardens'),   // the towers over the domes, across the water
+    view([-52.5, 5, 60], [-50.5, 6, 57], [0, 22, -12], [2, 24, -12], 'ArtScience Museum'),               // the lotus and MBS
+    view([-174.4, 14, -11.7], [-172, 15, -9], [-10, 30, -14], [-8, 32, -14], 'The Singapore Flyer'),     // MBS framed in the Flyer
+    view([-102.7, 14, 162], [-100, 15, 158], [0, 24, -12], [2, 26, -12], 'Marina Bay from the Esplanade'),   // over the durians
     view([34.6, 6, 106.8], [36.5, 6.5, 109], [55.2, 4, 131.3], [55.2, 4.5, 133.5], 'Clifford Pier'),
     view([-4.6, 10, 225], [-2, 10.5, 228], [30, 5, 245], [31, 5.5, 248], 'Boat Quay, on the Singapore River'),
     view([165.4, 11, 173.8], [167, 12, 172.5], [146.3, 4, 162.8], [146.3, 4.5, 162.8], 'Lau Pa Sat'),
     view([-54.3, 7, 190.5], [-56, 7.5, 194], [-48, 6, 226], [-49, 6.5, 226], 'The Padang'),
     view([-35.5, 42.9, -11.8], [-36.2, 43, -11.4], [-200, 22, 400], [-215, 22, 392], 'The SkyPark, looking out over the island'),
     // the city: the CBD at night from around the bay, from the water, from the street and from above
-    view([0, 52, -35], [-3, 52.5, -33], [-30, 15, 80], [-28, 15, 82]),                                 // from behind the SkyPark: the deck, the lotus, the CBD
-    view([-55, 46, -20], [-52, 46.5, -17], [-30, 8, 50], [-29, 8, 52]),                                // over the ArtScience lotus to the Esplanade and the city
-    view([-20, 8, 60], [-17, 8.5, 63], [60, 25, 160], [62, 25, 160]),                                  // the CBD across the bay
-    view([20, 1.5, 115], [23, 1.7, 117], [80, 15, 170], [81, 16, 170]),                                // low on the water by the Fullerton
-    view([-30, 5, 150], [-28, 5.5, 147], [60, 20, 150], [60, 21, 153]),                                // Fullerton and the towers, the traffic on the bridge
-    view([40, 6, 40], [42, 6.5, 43], [90, 20, 150], [91, 21, 152]),                                    // the skyline from Marina South
-    view([10, 2, 232], [12, 2.2, 234], [40, 4, 250], [41, 4.3, 251]),                                  // along the river at Boat Quay
+    view([0, 52, -35], [-3, 52.5, -33], [-30, 15, 80], [-28, 15, 82], 'Above the SkyPark'),             // the deck, the lotus, the CBD
+    view([-55, 46, -20], [-52, 46.5, -17], [-30, 8, 50], [-29, 8, 52], 'Over the ArtScience Museum'),   // to the Esplanade and the city
+    view([-20, 8, 60], [-17, 8.5, 63], [60, 25, 160], [62, 25, 160], 'The CBD across the bay'),
+    view([20, 1.5, 115], [23, 1.7, 117], [80, 15, 170], [81, 16, 170], 'The Fullerton, from the water'),
+    view([-30, 5, 150], [-28, 5.5, 147], [60, 20, 150], [60, 21, 153], 'The Fullerton and the CBD'),    // the traffic on the bridge
+    view([40, 6, 40], [42, 6.5, 43], [90, 20, 150], [91, 21, 152], 'The skyline from Marina South'),
+    view([10, 2, 232], [12, 2.2, 234], [40, 4, 250], [41, 4.3, 251], 'The Singapore River'),           // along the river at Boat Quay
     view([104, 10, 154], [103, 10.5, 156], [64, 3, 176], [64, 3.5, 177], 'Raffles Place'),             // down the park between the towers
-    view([-85, 65, 100], [-80, 66, 96], [-38, 2, 32], [-37, 2, 33]),                                    // high over the lotus, MBS and the Gardens
+    view([-85, 65, 100], [-80, 66, 96], [-38, 2, 32], [-37, 2, 33], 'Marina Bay from above'),           // high over the lotus, MBS and the Gardens
     view([-105, 8, 52], [-102, 8.5, 50], [-60, 8, 12], [-58, 8.5, 12], 'The Helix Bridge'),              // the Helix curving towards MBS
     view([-40, 9, 168], [-42, 9.5, 166], [-65, 3, 146], [-65, 3.5, 147], 'The Esplanade'),            // close by the durians, their sunshades lit
-    { follow: 0, place: '' },                                                                            // out on the water with a bumboat
-    view([-30, 64, 200], [-26, 66, 194], [0, 30, -12], [2, 32, -12]),                                 // the whole bay from above
+    { follow: 0, place: 'A bumboat on the bay' },                                                        // out on the water with a bumboat
+    view([-30, 64, 200], [-26, 66, 194], [0, 30, -12], [2, 32, -12], 'The whole bay'),                 // from above
   ];
   routes = [
     p => intro(easeIO((p - 0.16) / 0.84)),

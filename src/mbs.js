@@ -97,7 +97,7 @@ export function makeMBS({ WS = 2.6 } = {}) {
   // ── towers
   const hotel = facadeMaterial({ kind: 'hotel', cell: [W / 12 * WS, H / 55 * WS], lit: 0.62, warm: 0.85, color: '#121925', intensity: 1.45, hMax: 42, metal: 0.65, rough: 0.3 });
   anim.push(hotel);
-  const tgeos = [], fins = [], edgePts = [];
+  const tgeos = [], ends = [], fins = [], edgePts = [];
   const prof = towerProfile(), outer = outerEdge();
   const angles = [0.13,-0.025,-0.19];
   function fanTower(geometry, tx, i) {
@@ -115,7 +115,15 @@ export function makeMBS({ WS = 2.6 } = {}) {
       hotelUV.push(i+across, THREE.MathUtils.clamp(positions.getY(j)/H,.002,.998));
     }
     geo.setAttribute('hotelUV',new THREE.Float32BufferAttribute(hotelUV,2));
-    tgeos.push(fanTower(geo,tx,i));
+    // the extrusion's caps are the towers' narrow north and south ends: in photos they are blank, pale panelling,
+    // with no windows; only the long faces (the extruded sides) carry the hotel's rooms
+    const part = grp => {
+      const out = new THREE.BufferGeometry();
+      for (const [name, a] of Object.entries(geo.attributes)) out.setAttribute(name, new THREE.BufferAttribute(a.array.slice(grp.start * a.itemSize, (grp.start + grp.count) * a.itemSize), a.itemSize));
+      return out;
+    };
+    tgeos.push(fanTower(part(geo.groups[1]), tx, i));
+    ends.push(fanTower(part(geo.groups[0]), tx, i));
     // white frames down both edges of the west face, as in every photo
     for (const sx of [-1, 1]) {
       const f = new THREE.BoxGeometry(0.35, H, 0.35); f.translate(tx + sx * (W / 2 - 0.1), H / 2, 3.3); fins.push(fanTower(f,tx,i));
@@ -142,6 +150,7 @@ export function makeMBS({ WS = 2.6 } = {}) {
     color: '#879194', roughness: 0.34, metalness: 0.5, emissive: '#42525e', emissiveIntensity: 0.29,
   })));
   g.add(new THREE.Mesh(mergeGeometries(tgeos), hotel));
+  g.add(new THREE.Mesh(mergeGeometries(ends), new THREE.MeshStandardMaterial({ color: '#a9a8a4', roughness: 0.55, metalness: 0.2, emissive: '#2e2d2c', emissiveIntensity: 1 })));
   g.add(new THREE.Mesh(mergeGeometries(fins), new THREE.MeshStandardMaterial({ color: '#b9b6ae', roughness: 0.42, metalness: 0.22, emissive: '#382c21', emissiveIntensity: 0.14 })));
   const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(edgePts, 3));
   g.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: '#75777c' })));
@@ -216,11 +225,12 @@ export function makeMBS({ WS = 2.6 } = {}) {
         // like the real pool at night: dark, still water mirroring the skyline, a soft blue glow from the lights
         // set in its walls, brightest near them; no tiles to be seen through the dark
         float wall = min(abs(vW.z - uWestEdge) , abs(vW.z - (uWestEdge - ${POOL_W.toFixed(2)})));
-        float lamp = 0.55 + 1.2 * exp(-wall * 2.4) * (0.7 + 0.3 * cos(vW.x * 2.4));
+        float lamp = 0.6 + 1.1 * exp(-wall * 2.0) * (0.75 + 0.25 * cos(vW.x * 2.4));
         // clear water lit from the walls: an even blue-green glow, with only the faint moving shimmer of the surface
         float caustic = n(vW.xz * 4. + vec2(time * .3, -time * .2)) * n(vW.xz * 3. - vec2(time * .25, time * .15));
-        vec3 under = vec3(0.012, 0.07, 0.095) * lamp * (.92 + .25 * caustic);
-        vec3 c = mix(under, refl, fres * 0.8);
+        // at night the whole pool glows a vivid turquoise from the lights in its floor and walls (photos)
+        vec3 under = vec3(0.012, 0.13, 0.27) * lamp * (.8 + .45 * caustic);
+        vec3 c = mix(under, refl, fres * 0.45);
         gl_FragColor = vec4(c, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -255,9 +265,9 @@ export function makeMBS({ WS = 2.6 } = {}) {
   });
   for (const [x, z] of JAC) { const r = new THREE.TorusGeometry(0.47, 0.05, 4, 16); r.rotateX(Math.PI / 2); r.translate(x, TOP + 0.04, z); copes.push(r); }
   const glg = new THREE.BufferGeometry(); glg.setAttribute('position', new THREE.Float32BufferAttribute(glowLines, 3));
-  g.add(new THREE.LineSegments(glg, new THREE.LineBasicMaterial({ color: '#2f8fa8' })));
+  g.add(new THREE.LineSegments(glg, new THREE.LineBasicMaterial({ color: '#5fd0f0' })));
   g.add(new THREE.Mesh(mergeGeometries(copes.map(q => q.toNonIndexed())), coping));
-  g.add(new THREE.Mesh(mergeGeometries(spill), new THREE.MeshBasicMaterial({ color: '#1c5966', transparent: true, opacity: 0.6, side: THREE.DoubleSide })));
+  g.add(new THREE.Mesh(mergeGeometries(spill), new THREE.MeshBasicMaterial({ color: '#2a8fb8', transparent: true, opacity: 0.7, side: THREE.DoubleSide })));
 
   // loungers in rows beside the pools, and palms in planters behind them
   const lounge = new THREE.BoxGeometry(0.36, 0.05, 0.12); lounge.translate(0, 0.07, 0);
@@ -266,7 +276,7 @@ export function makeMBS({ WS = 2.6 } = {}) {
   const L_ = [];
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), p3 = new THREE.Vector3(), cc = new THREE.Color(), Y = new THREE.Vector3(0, 1, 0);
   TOWER_X.forEach(tx => { for (let x = tx - 4.4; x <= tx + 4.4; x += 0.42) for (const row of [0, 1]) L_.push([x + row * 0.2, WEST - POOL_W - 0.45 - row * 0.5]); });
-  const loungers = new THREE.InstancedMesh(lg, new THREE.MeshLambertMaterial({ color: '#cfcac0', emissive: '#2a2825' }), L_.length);
+  const loungers = new THREE.InstancedMesh(lg, new THREE.MeshLambertMaterial({ color: '#f2efe8', emissive: '#6a6a66' }), L_.length);
   L_.forEach(([x, z], i) => { m4.compose(p3.set(x, TOP, z), q.setFromAxisAngle(Y, Math.PI / 2), sc.set(1, 1, 1)); loungers.setMatrixAt(i, m4); });
   g.add(loungers);
   const palmList = [];
@@ -285,7 +295,12 @@ export function makeMBS({ WS = 2.6 } = {}) {
       const gg_ = new THREE.BufferGeometry(); gg_.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
       return new THREE.Points(gg_, new THREE.PointsMaterial({ color, size, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, map: softDot() }));
     };
-    g.add(glow(warm, '#ffb46a', 1.6, 0.35), glow(blue, '#3fa9c4', 1.1, 0.25));
+    g.add(glow(warm, '#ffb46a', 1.9, 0.55), glow(blue, '#3fc4e0', 1.5, 0.5));
+    // the warm lights set in the deck along the back of the lounger rows, and a cool line along the pool's coping
+    const strip = [], cope = [];
+    TOWER_X.forEach(tx => { for (let x = tx - 4.8; x <= tx + 4.8; x += 0.22) { strip.push(x, TOP + 0.03, WEST - POOL_W - 1.3); cope.push(x, TOP + 0.07, WEST - POOL_W - 0.13); } });
+    const pts = (a, color, size) => { const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); return new THREE.Points(q, new THREE.PointsMaterial({ color, size })); };
+    g.add(pts(strip, '#ffd49a', 0.07), pts(cope, '#bff6ff', 0.06));
   }
 
   // gardens on the east side: trees in planters, uplit, either side of a jogging path
@@ -307,8 +322,23 @@ export function makeMBS({ WS = 2.6 } = {}) {
   for (let x = XN + 1; x < X1 - 2; x += 0.7) path.push(x, TOP + 0.02, ZC - 1.4 + Math.sin(x * 0.25) * 0.25);
   const ug = new THREE.BufferGeometry(); ug.setAttribute('position', new THREE.Float32BufferAttribute(up, 3));
   g.add(new THREE.Points(ug, new THREE.PointsMaterial({ color: '#ffd9a0', size: 0.14 })));
+  // each uplight throws a warm pool on the deck and into the canopy above it
+  g.add(new THREE.Points(ug, new THREE.PointsMaterial({ color: '#ffb066', size: 1.5, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending, map: softDot() })));
+  {
+    const canopy = []; for (let i = 0; i < up.length; i += 3) canopy.push(up[i], up[i + 1] + 0.55, up[i + 2]);
+    const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(canopy, 3));
+    g.add(new THREE.Points(cg, new THREE.PointsMaterial({ color: '#c8a050', size: 0.9, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending, map: softDot() })));
+  }
+  // lights set in the deck along the east balustrade, every few metres
+  {
+    const east = [];
+    for (let x = XN + 0.5; x < X1 - 0.5; x += 0.55) east.push(x, TOP + 0.03, ZC - halfW(x) + 0.3);
+    const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(east, 3));
+    g.add(new THREE.Points(eg, new THREE.PointsMaterial({ color: '#ffe2b0', size: 0.09 })));
+    g.add(new THREE.Points(eg, new THREE.PointsMaterial({ color: '#ffb870', size: 0.7, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending, map: softDot() })));
+  }
   const pg2 = new THREE.BufferGeometry(); pg2.setAttribute('position', new THREE.Float32BufferAttribute(path, 3));
-  g.add(new THREE.Points(pg2, new THREE.PointsMaterial({ color: '#ffe6bf', size: 0.08 })));
+  g.add(new THREE.Points(pg2, new THREE.PointsMaterial({ color: '#ffe6bf', size: 0.11 })));
 
   // the restaurants: glass pavilions under deep timber roofs, warm inside, tables and umbrellas on their terraces
   const pav = facadeMaterial({ kind: 'mall', cell: [0.5 * WS * 0.6, 0.45 * WS * 0.6], lit: 0.85, warm: 0.95, color: '#1c2430', intensity: 0.9, hMax: 46 });
@@ -321,7 +351,16 @@ export function makeMBS({ WS = 2.6 } = {}) {
     return b;
   })), pav));
   const roofs = mergeGeometries(boxes.map(([x, z, w, h, d], i) => { const b = new THREE.BoxGeometry(w + (i < 3 ? 1.2 : 0.2), 0.12, d + (i < 3 ? 1.0 : 0.2)); b.translate(x, TOP + h + 0.06, ZC + z + (i < 3 ? 0.4 : 0)); return b; }));
-  g.add(new THREE.Mesh(roofs, new THREE.MeshLambertMaterial({ color: '#7a5a3e', emissive: '#3a2618' })));
+  g.add(new THREE.Mesh(roofs, new THREE.MeshLambertMaterial({ color: '#3a3532', emissive: '#16120f' })));
+  {
+    const fas = [];
+    boxes.slice(0, 3).forEach(([x, z, w, h, d]) => {
+      const y = TOP + h + 0.02, x0 = x - (w + 1.2) / 2, x1 = x + (w + 1.2) / 2, z0 = ZC + z + 0.4 - (d + 1) / 2, z1 = ZC + z + 0.4 + (d + 1) / 2;
+      fas.push(x0, y, z0, x1, y, z0, x1, y, z0, x1, y, z1, x1, y, z1, x0, y, z1, x0, y, z1, x0, y, z0);
+    });
+    const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(fas, 3));
+    g.add(new THREE.LineSegments(fg, new THREE.LineBasicMaterial({ color: '#ffcf8f' })));   // warm downlights under the eaves
+  }
   const tables = [], umbrellas = [];
   boxes.slice(0, 3).forEach(([x, z, w, , d]) => {
     for (let i = 0; i < 10; i++) {

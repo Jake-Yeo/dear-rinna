@@ -312,6 +312,21 @@ export function createGrove(scene) {
 
   const ledG = new THREE.BufferGeometry(); ledG.setAttribute('position', new THREE.Float32BufferAttribute(led, 3));
   root.add(new THREE.Points(ledG, new THREE.PointsMaterial({ color: '#d99a4a', size: 0.09 })));
+  // the warm LED strip along the foot of each balustrade, as in photos of the Skyway at dusk: it lights the
+  // deck's edges and the glass panels, a thin golden line curving away between the trees
+  {
+    const foot = [], glowP = [];
+    for (const off of [0.27, -0.27]) for (let i = 0; i < pts.length; i++) {
+      const tng = arc.getTangentAt(i / (pts.length - 1)), q = pts[i].clone().add(new THREE.Vector3(-tng.z, 0, tng.x).multiplyScalar(off));
+      foot.push(q.x, Y + 0.025, q.z); if (i % 3 === 0) glowP.push(q.x, Y + 0.05, q.z);
+    }
+    const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(foot, 3));
+    root.add(new THREE.Points(fg, new THREE.PointsMaterial({ color: '#ffcf7a', size: 0.05 })));
+    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(glowP, 3));
+    const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d');
+    const rg = x.createRadialGradient(16, 16, 0, 16, 16, 16); rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = rg; x.fillRect(0, 0, 32, 32);
+    root.add(new THREE.Points(gg, new THREE.PointsMaterial({ color: '#ffb257', size: 0.28, map: new THREE.CanvasTexture(c), transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending })));
+  }
   // brackets from each trunk out to the walkway
   const br = [];
   via.forEach(([x, z], i) => {

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { floodlit } from './models.js';
+import { palms } from './flora.js';
 import map from './data/marina.json';
 import landscape from './data/landscape.json';
 import { surfaceTexture } from './surfaces.js';
@@ -303,6 +304,58 @@ export function makeMerlionPark({ WS = 2.6 } = {}) {
   const entrySteps=new THREE.Mesh(mergeGeometries(stair),new THREE.MeshStandardMaterial({color:'#918a7e',roughness:.65}));
   entrySteps.receiveShadow=true;root.add(entrySteps);
   // (The Fullerton, One Fullerton and Clifford Pier now come from the real map, floodlit gold: see osmcity.js)
+  // The terraced granite steps that run down to the water along the promenade beside the Merlion (from photos of
+  // Merlion Park: wide, shallow tiers where people sit to watch the bay), with people sitting on them, and palms
+  // along the back of the promenade, uplit from the paving.
+  {
+    const rnd = (k => () => ((k = (k * 16807) % 2147483647) / 2147483647))(91);
+    const steps = [], folk = [], glow = [], palmList = [];
+    const shirts = ['#e8e4dc', '#1d2433', '#7a2430', '#2f5a6e', '#c9a24a', '#5a3a6a', '#e0b8b0', '#3a3a3a', '#f2d16b', '#24402c'].map(c => new THREE.Color(c));
+    const fc = [];
+    const person = (x, y, z, yaw, seated) => {
+      const sh = shirts[(rnd() * shirts.length) | 0], hgt = seated ? .14 : .26;
+      const body = new THREE.BoxGeometry(.085, hgt, .055); body.rotateY(yaw); body.translate(x, y + hgt / 2, z);
+      const head = new THREE.SphereGeometry(.033, 6, 5); head.translate(x, y + hgt + .03, z);
+      for (const [g, c] of [[body, sh], [head, new THREE.Color(rnd() < .7 ? '#20140e' : '#3a2a1e')]]) { const n = g.toNonIndexed(); folk.push(n); for (let i = 0; i < n.attributes.position.count; i++) fc.push(c.r, c.g, c.b); }
+    };
+    const N = 6, RISE = .1, TREAD = .3;
+    for (const [[ax, az], [bx, bz]] of [[[31.72, 132.15], [-0.03, 134.44]], [[0.44, 133.18], [-6.5, 132.87]]]) {
+      const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, nx = -uz, nz = ux;   // n: out over the water
+      const yaw = -Math.atan2(uz, ux);
+      for (let k = 0; k < N; k++) {
+        const top = LAND_Y - k * RISE, out = (k + .5) * TREAD;
+        const b = new THREE.BoxGeometry(L, top + .02, TREAD); b.rotateY(yaw);
+        b.translate((ax + bx) / 2 + nx * out, top / 2 - .01, (az + bz) / 2 + nz * out); steps.push(b);
+        // people sitting along the tiers, facing the bay, more of them near the Merlion
+        for (let d = .3; d < L - .3; d += .16) {
+          const near = Math.max(0, 1 - Math.hypot(ax + ux * d - MERLION.x, az + uz * d - MERLION.z) / 30);
+          if (rnd() < .05 + .22 * near && k < N - 1) person(ax + ux * d + nx * (out - .05), top - RISE * 0 + .0, az + uz * d + nz * (out - .05), yaw, true);
+        }
+      }
+      // standing and strolling along the top of the steps, and the lights set in the promenade's edge
+      for (let d = .5; d < L; d += .5) {
+        if (rnd() < .25) person(ax + ux * d - nx * (.3 + rnd() * .8), LAND_Y, az + uz * d - nz * (.3 + rnd() * .8), rnd() * 6.3, false);
+        glow.push(ax + ux * d - nx * .06, LAND_Y + .02, az + uz * d - nz * .06);
+      }
+    }
+    // palms along the back of the promenade
+    {
+      const [ax, az] = [-0.23, 136.53], [bx, bz] = [30.51, 133.85], L = Math.hypot(bx - ax, bz - az);
+      for (let d = 1.2; d < L - 1; d += 2.6) palmList.push([ax + (bx - ax) * d / L, LAND_Y, az + (bz - az) * d / L - 0.9, .45 + rnd() * .12]);
+      for (const [x, z] of [[-3.5, 141.5], [-5.6, 143.2], [-1.6, 139.3]]) palmList.push([x, LAND_Y, z, .5 + rnd() * .1]);
+    }
+    const stoneM = new THREE.MeshStandardMaterial({ color: '#a8a296', roughness: .7, emissive: '#2c2924', emissiveIntensity: 1 });
+    const st_ = new THREE.Mesh(mergeGeometries(steps.map(g => g.toNonIndexed())), stoneM); st_.receiveShadow = true; root.add(st_);
+    const fg = mergeGeometries(folk); fg.setAttribute('color', new THREE.Float32BufferAttribute(fc, 3));
+    root.add(new THREE.Mesh(fg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, emissive: '#3a3026', emissiveIntensity: .8 })));
+    root.add(palms(palmList));
+    const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d');
+    const rg = x.createRadialGradient(16, 16, 0, 16, 16, 16); rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = rg; x.fillRect(0, 0, 32, 32);
+    const dot = new THREE.CanvasTexture(c);
+    const up = palmList.map(([x, y, z]) => [x, y + .03, z]).flat();
+    const pts = (a, color, size, opacity) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); return new THREE.Points(g, new THREE.PointsMaterial({ color, size, map: dot, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending })); };
+    root.add(pts(up, '#ffc27a', 1.6, .5), pts(glow, '#ffd9a8', .6, .35));
+  }
 
   root.userData = { anim, update: t => j.userData.update(t) };
   return root;

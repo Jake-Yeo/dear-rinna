@@ -1,5 +1,6 @@
 // Marina Bay at night, seen from the Esplanade side of the bay.
 // Scale: 1 unit = 5 metres. The camera looks south-east across the water at Marina Bay Sands.
+import { gardenLakes } from './lakes.js';
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -747,6 +748,7 @@ export function createBay(renderer, { pixel = false } = {}) {
 
   // Gardens by the Bay, behind MBS: the Supertree Grove (real trees, real spots) and its garden lights
   const grove = createGrove(scene);
+  const lakes = gardenLakes(); scene.add(lakes.root);   // Dragonfly and Kingfisher Lakes, and the ponds
   // the Flower Dome and the Cloud Forest, on the waterfront north-east of the grove
   // (real sizes from the map: the Flower Dome about 175 m long and 38 m high, the Cloud Forest 58 m high)
   // (real sizes from the map: the Flower Dome about 175 m long, 38 m high; the Cloud Forest 58 m high)
@@ -822,7 +824,7 @@ export function createBay(renderer, { pixel = false } = {}) {
       park.userData.update(t);
       water.material.uniforms.time.value = t;
       flyer.userData.update(t);
-      grove.update(t); traffic.update(t, camera);
+      grove.update(t); lakes.update(t); traffic.update(t, camera);
       const blink = Math.sin(t * 2.4) > 0.55 ? 1 : 0.08;
       for (const r of city.userData.red) r.material.opacity = blink;
       mbs.userData.av.material.opacity = blink;
