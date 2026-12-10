@@ -737,7 +737,6 @@ function buildRoutes() {
   const view = (a, b, la, lb, place = '') => ({ a: V(...a), b: V(...b), la: V(...la), lb: V(...lb), place });
   finViews = [
     { a: restPos.clone(), b: restPos.clone().add(V(0.4, 0.3, -1.2)), la: restLook.clone(), lb: restLook.clone().add(V(0, 1.2, 0)), place: 'Merlion Park' },
-    view([-17, 1.8, 128], [-16, 2, 129.5], [14, 7, 152], [14, 7.5, 153], 'The Merlion'),                  // the Merlion spouting, the steps, the Fullerton and the towers
     view([31, 44.6, -9.5], [30, 44.8, -9.2], [-30, 40, -3], [-30, 40.3, -2.6], 'The Infinity Pool'),      // along the SkyPark pool, the city beyond its edge
     view([-1.3, 6.3, -103], [-2.1, 7.4, -102.6], [5.7, 12, -64], [3.7, 14.5, -64], 'Supertree Grove'),   // up through the Supertrees to the SkyPark
     view([-10, 8.5, -106], [-9, 8.6, -105.4], [8, 8, -75], [8.5, 8.3, -74], 'The OCBC Skyway'),            // the walkway curving between the trees to MBS
