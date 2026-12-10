@@ -14,6 +14,11 @@ import { isShophouse } from './shophouses.js';
 import MAP from './data/marina.json';
 
 export { MAP };
+// Gardens by the Bay has six Supertrees outside the grove. The three at the waterfront by the north end of the
+// Flower Dome are in the map only as small 26–30 m 'buildings' (ways 591619300–2): stand Supertrees there instead
+// [x, z, height, canopy radius], and leave those footprints out of the city.
+export const LAKESIDE_TRIO = [[-40.4, -60.9, 26 / 5.1888, 1.3], [-37.9, -57.2, 26 / 5.1888, 1.3], [-36.7, -63.4, 30 / 5.1888, 1.5]];
+if (MAP.marks.supertrees && !MAP.marks.supertrees.some(([x, z]) => Math.hypot(x + 40.4, z + 60.9) < 0.5)) MAP.marks.supertrees.push(...LAKESIDE_TRIO);
 const LAND_Y = 0.75;
 
 // a flat ring of numbers [x0, z0, x1, z1, …] → points
@@ -127,6 +132,7 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
   const LPS = MAP.marks.lauPaSat;
   for (const [id, record] of MAP.b.entries()) {
     const [kind, seed, base, top, ext, holes, roof] = record;
+    if (LAKESIDE_TRIO.some(([tx, tz]) => Math.hypot(ext[0] - tx, ext[1] - tz) < 1.6)) continue;   // the lakeside Supertrees
     const name=MAP.lightingNames[id];
     const B = buf[kind];
     let out = ring(ext); if (area(out) < 0) out.reverse();          // walls face out
@@ -277,6 +283,8 @@ export function makeOsmCity({ WS = 2.6 } = {}) {
     }
     // the Esplanade's two durians are modelled (scene.js): the far-city filler must not box them in
     if (Math.hypot(cx + 65, cz - 146) < 4 || Math.hypot(cx + 84.5, cz - 146) < 4) return;
+    // nor the Gardens' two glass conservatories (modelled in scene.js), which the far list has as 30 m boxes
+    if (Math.hypot(cx + 52.7, cz + 81.8) < 4 || Math.hypot(cx + 51.5, cz + 114.4) < 4) return;
     const seed = (i * 7919) % 997;
     const k = kind === 4 ? 4 + (seed % 2) : seed % 4;
     const c = Math.cos(ang), sn = Math.sin(ang), hl = L / 2, hw = Wd / 2;

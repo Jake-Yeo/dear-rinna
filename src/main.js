@@ -741,8 +741,8 @@ function buildRoutes() {
     view([31, 44.6, -9.5], [30, 44.8, -9.2], [-30, 40, -3], [-30, 40.3, -2.6], 'The Infinity Pool'),      // along the SkyPark pool, the city beyond its edge
     view([-1.3, 6.3, -103], [-2.1, 7.4, -102.6], [5.7, 12, -64], [3.7, 14.5, -64], 'Supertree Grove'),   // up through the Supertrees to the SkyPark
     view([-10, 8.5, -106], [-9, 8.6, -105.4], [8, 8, -75], [8.5, 8.3, -74], 'The OCBC Skyway'),            // the walkway curving between the trees to MBS
-    view([30, 9, -125], [28.5, 9.3, -124], [-25, 7, -90], [-25, 7.5, -89], 'Gardens by the Bay'),        // the grove, the Flyer and the Flower Dome
-    view([-95, 5, -185], [-93, 5.5, -182], [-10, 22, -10], [-9, 23, -10], 'Marina Bay Sands from the Gardens'),   // the towers over the domes, across the water
+    view([-16, 1.2, -58], [-15.6, 1.3, -59], [-45, 4.5, -76], [-45, 4.8, -77], 'Gardens by the Bay'),     // across the water: three Supertrees, the Flower Dome, the Cloud Forest
+    view([-92, 3, -165], [-90.5, 3.3, -163], [-5, 18, -12], [-4, 18.5, -12], 'Marina Bay Sands and the Domes'),   // across the water: the Cloud Forest and Flower Dome before MBS
     view([-52.5, 5, 60], [-50.5, 6, 57], [0, 22, -12], [2, 24, -12], 'ArtScience Museum'),               // the lotus and MBS
     view([-174.4, 14, -11.7], [-172, 15, -9], [-10, 30, -14], [-8, 32, -14], 'The Singapore Flyer'),     // MBS framed in the Flyer
     view([-102.7, 14, 162], [-100, 15, 158], [0, 24, -12], [2, 26, -12], 'Marina Bay from the Esplanade'),   // over the durians

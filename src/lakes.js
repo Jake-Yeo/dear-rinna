@@ -8,7 +8,7 @@ import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import data from './data/garden-lakes.json';
 
 const LAND_Y = 0.75;
-const KEEP = [171981655, 171981661, 171981657, 171981659, 172288974, 172299382];
+const KEEP = [171981655, 171981661, 171981657, 171981659, 172288974, 172299382, 172299378, 172299381];
 
 export function gardenLakes() {
   const root = new THREE.Group();
